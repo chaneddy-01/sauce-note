@@ -5,7 +5,7 @@ const TASTES=["전체","고소","매콤","새콤","담백","내 소스"];
 const FILTERS=["전체","즐겨찾기",...TASTES.slice(1)]; // 레시피 목록 분류 칩
 /* 앱 정보. 배포할 때 VERSION을 올리고 sw.js의 VERSION도 같이 올린다.
    SCHEMA는 저장 데이터 모양이 바뀔 때만 올리고 migrate()에 변환을 추가한다. */
-const APP={id:"sauce-note",name:"소스노트",version:"1.3.11",schema:4};
+const APP={id:"sauce-note",name:"소스노트",version:"1.3.12",schema:4};
 const KEY="sauce-note-v1",MAXR=8,MAXN=12; // KEY는 바꾸면 기존 사용자 데이터가 사라지므로 고정
 let sel=null; // 가게 편집에서 고른 소스통 {zi,r,i}
 let data={custom:[],stores:[],cur:null,extra:[],rename:{},fav:[]};
