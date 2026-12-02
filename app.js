@@ -5,10 +5,10 @@ const TASTES=["전체","고소","매콤","새콤","담백","내 소스"];
 const FILTERS=["전체","즐겨찾기",...TASTES.slice(1)]; // 레시피 목록 분류 칩
 /* 앱 정보. 배포할 때 VERSION을 올리고 sw.js의 VERSION도 같이 올린다.
    SCHEMA는 저장 데이터 모양이 바뀔 때만 올리고 migrate()에 변환을 추가한다. */
-const APP={id:"sauce-note",name:"소스노트",version:"1.3.12",schema:4};
+const APP={id:"sauce-note",name:"소스노트",version:"1.4.0",schema:5};
 const KEY="sauce-note-v1",MAXR=8,MAXN=12; // KEY는 바꾸면 기존 사용자 데이터가 사라지므로 고정
 let sel=null; // 가게 편집에서 고른 소스통 {zi,r,i}
-let data={custom:[],stores:[],cur:null,extra:[],rename:{},fav:[]};
+let data={custom:[],stores:[],cur:null,extra:[],rename:{},fav:[],alias:{}};
 let editing=null; // 소스 설정에서 이름을 고치는 중인 소스
 let filter="전체",q="",checks={};
 const $=id=>document.getElementById(id);
@@ -23,6 +23,10 @@ const norm=s=>String(s??"").replace(/\s+/g,"");
 /* 기본 레시피 재료 이름은 recipes.js 그대로 두고, 사용자가 바꾼 이름(data.rename)을 덧씌워 쓴다 */
 const nm=n=>data.rename[norm(n)]??n;
 const all=()=>DEF.map(s=>({...s,items:s.items.map(([n,a])=>[nm(n),a])})).concat(data.custom);
+/* 같은 소스의 다른 이름(가게마다 부르는 이름)을 하나로 맞추는 키. 소스바 칸과 레시피 재료는 이 키로 맞춘다 */
+const aliasMap=()=>{const m=new Map();for(const[k,l]of Object.entries(data.alias))l.forEach(x=>m.set(norm(x),k));return m};
+const ak=n=>{const k=norm(n);return aliasMap().get(k)??k};
+const aliasesOf=n=>data.alias[norm(n)]||[];
 const uid=()=>Math.random().toString(36).slice(2,9);
 const POT=`<svg viewBox="0 0 84 64" aria-hidden="true"><ellipse cx="42" cy="52" rx="34" ry="7" fill="#000" opacity=".18"/><path d="M8 26h68c0 18-14 28-34 28S8 44 8 26z" fill="#2a1a16"/><ellipse cx="42" cy="26" rx="34" ry="9" fill="#3a2520"/><path d="M42 17.5c-2 4-2 13 0 17-14 0-28-3-28-8.5s14-8.5 28-8.5z" fill="#e2352b"/><path d="M42 17.5c14 0 28 3 28 8.5s-14 8.5-28 8.5c2-4 2-13 0-17z" fill="#f4e6d6"/><circle cx="26" cy="25" r="2" fill="#f2b705"/><circle cx="32" cy="29" r="1.6" fill="#7a0f0a"/><circle cx="56" cy="24" r="2.2" fill="#9bc06b"/><circle cx="62" cy="28" r="1.6" fill="#c9a77d"/><path d="M30 12c-3-4 3-6 0-10M54 12c-3-4 3-6 0-10" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" opacity=".7"/></svg>`;
 
@@ -40,12 +44,20 @@ function cleanSauce(s){if(!isObj(s)||!Array.isArray(s.items))return null;
 /* 예전 모양의 데이터를 지금 모양으로.
    schema 1(v1.0): 가게에 zones 없음 → cleanStore가 빈 배열로 채움
    schema 2(v1.2): extra(내가 추가한 소스), rename(바꾼 소스 이름) 없음 → clean이 빈 값으로 채움
-   schema 3(v1.3): fav(즐겨찾기한 레시피 id) 없음 → clean이 빈 배열로 채움 */
+   schema 3(v1.3): fav(즐겨찾기한 레시피 id) 없음 → clean이 빈 배열로 채움
+   schema 4(v1.3.9): alias(소스의 다른 이름) 없음 → clean이 빈 값으로 채움 */
 function migrate(d){if(!isObj(d))return{};const v=+d.schema||1;if(v>APP.schema)throw new Error("newer");return d}
 function clean(d){d=migrate(d);return{schema:APP.schema,custom:Array.isArray(d.custom)?d.custom.map(cleanSauce).filter(Boolean):[],stores:Array.isArray(d.stores)?d.stores.map(cleanStore).filter(Boolean):[],cur:d.cur??null,
   extra:Array.isArray(d.extra)?[...new Map(d.extra.filter(v=>typeof v==="string"&&norm(v)).map(v=>[norm(v),v.slice(0,30)])).values()]:[],
   rename:isObj(d.rename)?Object.fromEntries(Object.entries(d.rename).filter(([k,v])=>typeof v==="string"&&norm(v)).map(([k,v])=>[norm(k),v.slice(0,30)])):{},
-  fav:Array.isArray(d.fav)?[...new Set(d.fav.filter(v=>typeof v==="string"&&v).map(v=>v.slice(0,60)))]:[]}}
+  fav:Array.isArray(d.fav)?[...new Set(d.fav.filter(v=>typeof v==="string"&&v).map(v=>v.slice(0,60)))]:[],
+  alias:cleanAlias(d.alias)}}
+/* alias: {소스 키(공백 뺀 이름): ["다른 이름", ...]}. 다른 이름 하나는 한 소스에만 붙는다 */
+function cleanAlias(a){const out={},seen=new Set();if(!isObj(a))return out;
+  for(const[k0,v]of Object.entries(a)){const k=norm(k0);if(!k||!Array.isArray(v))continue;
+    const l=v.filter(x=>typeof x==="string").map(x=>x.trim().slice(0,30)).filter(x=>{const n=norm(x);if(!n||n===k||seen.has(n))return false;seen.add(n);return true});
+    if(l.length)out[k]=l}
+  for(const k of Object.keys(out))if(seen.has(k))delete out[k];return out}
 let readOnly=false; // 더 새 버전 앱이 저장한 데이터면 덮어쓰지 않음
 try{const s=localStorage.getItem(KEY);if(s)data=clean(JSON.parse(s))}catch(e){if(e.message==="newer")readOnly=true}
 function say(t){toast.textContent=t;toast.classList.add("on");clearTimeout(say.t);say.t=setTimeout(()=>toast.classList.remove("on"),1800)}
@@ -57,13 +69,14 @@ const tags=s=>(s.taste||[]).map(t=>`<span class="tag">${esc(t)}</span>`).join(""
 /* 소스바 자리: 줄은 위에서부터, 소스통은 왼쪽부터. 빈 문자열은 간격용 빈 자리 */
 const spot=(z,r,i)=>`${z.name} · ${r+1}줄 ${i+1}번째`;
 const widest=z=>Math.max(1,...z.rows.map(r=>r.length));
-function spots(st,name){const k=norm(name),out=[];
-  st.zones.forEach(z=>z.rows.forEach((row,r)=>row.forEach((v,c)=>{if(v&&norm(v)===k)out.push(spot(z,r,c))})));return out}
+function spots(st,name){const k=ak(name),out=[];
+  st.zones.forEach(z=>z.rows.forEach((row,r)=>row.forEach((v,c)=>{if(v&&ak(v)===k)out.push(spot(z,r,c))})));return out}
 function filled(st){return st.zones.reduce((n,z)=>n+z.rows.flat().filter(Boolean).length,0)}
 function ingredients(){const m=new Map();
   all().forEach(s=>s.items.forEach(i=>{const k=norm(i[0]);if(k&&!m.has(k))m.set(k,i[0])}));
   data.extra.forEach(v=>{const k=norm(v);if(k&&!m.has(k))m.set(k,v)});
   data.stores.forEach(st=>st.zones.forEach(z=>z.rows.flat().forEach(v=>{const k=norm(v);if(k&&!m.has(k))m.set(k,v)})));
+  Object.values(data.alias).flat().forEach(v=>{const k=norm(v);if(k&&!m.has(k))m.set(k,v)});
   return[...m.values()].sort((a,b)=>a.localeCompare(b,"ko"))}
 const addExtra=v=>{if(v&&!data.extra.some(x=>norm(x)===norm(v)))data.extra.push(v.slice(0,30))};
 
@@ -87,7 +100,7 @@ function hintHTML(){
 function home(){
   head({title:"소스노트",sub:"훠궈집 소스바에서 꺼내 보는 내 소스 레시피"});
   const fav=new Set(data.fav);
-  const list=all().filter(s=>(filter==="전체"||(filter==="즐겨찾기"?fav.has(s.id):filter==="내 소스"?s.custom:s.taste.includes(filter)))&&(!q||(s.name+s.items.map(i=>i[0]).join(" ")).includes(q))).sort((x,y)=>fav.has(y.id)-fav.has(x.id)||x.name.localeCompare(y.name,"ko"));
+  const list=all().filter(s=>(filter==="전체"||(filter==="즐겨찾기"?fav.has(s.id):filter==="내 소스"?s.custom:s.taste.includes(filter)))&&(!q||(s.name+s.items.map(i=>[i[0],...aliasesOf(ak(i[0]))].join(" ")).join(" ")).includes(q))).sort((x,y)=>fav.has(y.id)-fav.has(x.id)||x.name.localeCompare(y.name,"ko"));
   app.innerHTML=`${hintHTML()}<input id="q" type="search" placeholder="소스 이름이나 재료로 찾기 (예: 고수)" value="${esc(q)}" aria-label="검색">
   <div class="chips">${FILTERS.map(t=>`<button class="chip" data-f="${t}" aria-pressed="${t===filter}">${t}</button>`).join("")}</div>
   <div class="list">${list.map(s=>`<div class="fc"><button class="star" data-fav="${esc(s.id)}" aria-pressed="${fav.has(s.id)}" aria-label="${esc(s.name)} 즐겨찾기">${fav.has(s.id)?"★":"☆"}</button><a class="card" href="#s-${enc(s.id)}"><div class="row"><b>${esc(s.name)}</b><span class="hot">${hot(s.hot)}</span></div>
@@ -97,10 +110,10 @@ function home(){
 }
 
 function mapOf(st,s,ck){
-  const idx=new Map();s.items.forEach((it,i)=>{const k=norm(it[0]);if(!idx.has(k))idx.set(k,i)});
+  const idx=new Map();s.items.forEach((it,i)=>{const k=ak(it[0]);if(!idx.has(k))idx.set(k,i)});
   return st.zones.map(z=>`<div class="zone"><div class="zn">${esc(z.name)}</div><div class="bar"><div class="rows" style="--c:${widest(z)}">${z.rows.map(row=>`<div class="line">${row.map(v=>{
     if(!v)return`<div class="dot gap"></div>`;
-    const i=idx.get(norm(v));
+    const i=idx.get(ak(v));
     if(i===undefined)return`<div class="dot"><span>${esc(v)}</span></div>`;
     return`<div class="dot hit${ck[i]?" done":""}" data-i="${i}"><i>${esc(s.items[i][1])}</i><span>${esc(v)}</span></div>`}).join("")}</div>`).join("")}</div></div></div>`).join("");
 }
@@ -145,14 +158,14 @@ function newSauce(){
   const rows=()=>{$("nir").innerHTML=draft.map(([n,a],i)=>`<div class="irow"><button type="button" class="ipick" data-ipick="${i}" aria-label="${esc(n)} 바꾸기">${esc(n)}</button><input data-iamt="${i}" list="amts" value="${esc(a)}" placeholder="양 (1스푼)" maxlength="20" aria-label="${esc(n)} 양"><button type="button" class="btn sm" data-idel="${i}" aria-label="${esc(n)} 빼기">빼기</button></div>`).join("")
     ||'<p class="small" style="margin:6px 0 0">아래 버튼을 누르면 소스 목록에서 재료를 골라 넣을 수 있어요.</p>'};
   rows();
-  const mark=()=>new Map(draft.map(([n])=>[norm(n),"이 소스에 넣음"]));
+  const mark=()=>new Map(draft.map(([n])=>[ak(n),"이 소스에 넣음"]));
   $("nt").onclick=e=>{const b=e.target.closest("[data-t]");if(b)b.setAttribute("aria-pressed",b.getAttribute("aria-pressed")!=="true")};
   $("ns").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;
     if(b.id==="niadd")return pickSauce({title:"재료 추가",notes:mark(),onPick:v=>{if(!v)return;
-      if(draft.some(([n])=>norm(n)===norm(v)))return say("이미 넣은 재료예요");
+      if(draft.some(([n])=>ak(n)===ak(v)))return say("이미 넣은 재료예요");
       draft.push([v,""]);rows();app.querySelector(`[data-iamt="${draft.length-1}"]`)?.focus()}});
     if(b.dataset.ipick!==undefined){const i=+b.dataset.ipick;return pickSauce({title:"재료 바꾸기",cur:draft[i][0],notes:mark(),onPick:v=>{
-      if(!v)return;if(draft.some(([n],j)=>j!==i&&norm(n)===norm(v)))return say("이미 넣은 재료예요");draft[i][0]=v;rows()}})}
+      if(!v)return;if(draft.some(([n],j)=>j!==i&&ak(n)===ak(v)))return say("이미 넣은 재료예요");draft[i][0]=v;rows()}})}
     if(b.dataset.idel!==undefined){draft.splice(+b.dataset.idel,1);rows()}
   });
   $("ns").addEventListener("input",e=>{const i=e.target.dataset.iamt;if(i!==undefined)draft[+i][1]=e.target.value});
@@ -187,8 +200,8 @@ function storeEdit(id){
   const st=data.stores.find(x=>x.id===id);if(!st){location.hash="stores";return}
   head({back:["가게 목록","#stores"],title:st.name});
   if(sel&&st.zones[sel.zi]?.rows[sel.r]?.[sel.i]===undefined)sel=null;
-  const placed=new Set(st.zones.flatMap(z=>z.rows.flat()).filter(Boolean).map(norm));
-  const need=[...new Set(all().flatMap(s=>s.items.map(i=>i[0])))].filter(n=>!placed.has(norm(n)));
+  const placed=new Set(st.zones.flatMap(z=>z.rows.flat()).filter(Boolean).map(ak));
+  const need=[...new Map(all().flatMap(s=>s.items.map(i=>[ak(i[0]),i[0]]))).entries()].filter(([k])=>!placed.has(k)).map(([,n])=>n);
   const isCur=store()?.id===st.id;
   const isSel=(zi,r,i)=>sel&&sel.zi===zi&&sel.r===r&&sel.i===i;
   app.innerHTML=`<p class="small" style="margin-top:0">실제 소스바를 앞에서 본 모습대로 그려 주세요. 줄 끝의 <b>+</b>로 소스통을 추가하고, 소스통을 누르면 옮기거나 바꿀 수 있어요. 간격이 필요하면 빈 자리를 넣으세요.</p>
@@ -247,10 +260,11 @@ function pickSauce(o){let picked=false;const notes=o.notes||new Map();
   <input id="pq" type="search" placeholder="소스 찾기 · 없으면 새 이름 입력" autocomplete="off" aria-label="소스 찾기">
   <div class="plist" id="pl"></div>${o.gap?`<button class="btn" data-gap>빈 자리로 두기 (간격용)</button>`:""}</div>`;
   const pq=$("pq"),pl=$("pl");
-  const draw=()=>{const v=pq.value.trim(),names=ingredients(),k=norm(v);
-    const f=names.filter(n=>!k||norm(n).includes(k)).sort((a,b)=>notes.has(norm(a))-notes.has(norm(b)));
+  const draw=()=>{const v=pq.value.trim(),names=ingredients(),k=norm(v),am=aliasMap(),canon=new Map(names.map(n=>[norm(n),n]));
+    const note=n=>notes.get(ak(n))??(am.has(norm(n))?`${canon.get(am.get(norm(n)))||""}의 다른 이름`:"");
+    const f=names.filter(n=>!k||norm(n).includes(k)).sort((a,b)=>notes.has(ak(a))-notes.has(ak(b)));
     pl.innerHTML=(v&&!names.some(n=>norm(n)===k)?`<button class="pi new" data-pick="${esc(v)}">“${esc(v)}” 새 소스로 추가해서 넣기</button>`:"")
-      +f.map(n=>`<button class="pi${o.cur&&norm(n)===norm(o.cur)?" on":""}" data-pick="${esc(n)}"><span>${esc(n)}</span>${notes.has(norm(n))?`<span class="small">${esc(notes.get(norm(n)))}</span>`:""}</button>`).join("")};
+      +f.map(n=>`<button class="pi${o.cur&&norm(n)===norm(o.cur)?" on":""}" data-pick="${esc(n)}"><span>${esc(n)}</span>${note(n)?`<span class="small">${esc(note(n))}</span>`:""}</button>`).join("")};
   pq.oninput=draw;draw();
   const put=v=>{picked=true;v=v.slice(0,30);if(v&&!ingredients().some(n=>norm(n)===norm(v))){addExtra(v);save()}dlg.close();o.onPick(v)};
   dlg.onclose=()=>{dlg.onclose=null;o.onClose&&o.onClose(picked)};
@@ -261,7 +275,7 @@ function pickSauce(o){let picked=false;const notes=o.notes||new Map();
 /* 소스통에 들어갈 소스 고르기. fresh=방금 + 로 만든 소스통(고르지 않고 닫으면 없앰) */
 function openPicker(st,zi,r,i,fresh){
   const z=st.zones[zi],row=z.rows[r],here=new Map();
-  st.zones.forEach(zz=>zz.rows.forEach((rw,rr)=>rw.forEach((v,ii)=>{if(v&&!(zz===z&&rr===r&&ii===i)){const k=norm(v);here.set(k,(here.has(k)?here.get(k)+", ":"")+spot(zz,rr,ii))}})));
+  st.zones.forEach(zz=>zz.rows.forEach((rw,rr)=>rw.forEach((v,ii)=>{if(v&&!(zz===z&&rr===r&&ii===i)){const k=ak(v);here.set(k,(here.has(k)?here.get(k)+", ":"")+spot(zz,rr,ii))}})));
   pickSauce({title:spot(z,r,i),cur:row[i],notes:here,gap:true,
     onPick:v=>{row[i]=v;sel={zi,r,i};save();storeEdit(st.id);say(v?`${spot(z,r,i)}: ${v}`:"빈 자리를 넣었어요")},
     onClose:p=>{if(fresh&&!p){row.splice(i,1);sel=null;save();storeEdit(st.id)}}});
@@ -269,18 +283,20 @@ function openPicker(st,zi,r,i,fresh){
 
 /* ── 소스 설정: 소스바에 놓는 소스(재료) 이름 추가·이름 바꾸기 ── */
 function sauceList(){
-  const inRec=new Map();all().forEach(s=>new Set(s.items.map(i=>norm(i[0]))).forEach(k=>inRec.set(k,(inRec.get(k)||0)+1)));
-  const places=new Map();data.stores.forEach(st=>st.zones.forEach(z=>z.rows.flat().forEach(v=>{if(v){const k=norm(v);places.set(k,(places.get(k)||0)+1)}})));
-  return ingredients().map(n=>{const k=norm(n);return{name:n,key:k,rec:inRec.get(k)||0,at:places.get(k)||0}});
+  const inRec=new Map();all().forEach(s=>new Set(s.items.map(i=>ak(i[0]))).forEach(k=>inRec.set(k,(inRec.get(k)||0)+1)));
+  const places=new Map();data.stores.forEach(st=>st.zones.forEach(z=>z.rows.flat().forEach(v=>{if(v){const k=ak(v);places.set(k,(places.get(k)||0)+1)}})));
+  const am=aliasMap();
+  return ingredients().filter(n=>!am.has(norm(n))).map(n=>{const k=norm(n);return{name:n,key:k,rec:inRec.get(k)||0,at:places.get(k)||0,alias:data.alias[k]||[]}});
 }
 function sauces(){
   head({back:["가게 목록","#stores"],title:"소스 설정"});
   const list=sauceList(),mine=list.filter(x=>!x.rec),rec=list.filter(x=>x.rec);
   const row=x=>editing===x.key
     ?`<div class="srow"><input id="ren" data-old="${esc(x.name)}" value="${esc(x.name)}" maxlength="30" aria-label="${esc(x.name)} 새 이름"><button class="btn sm pri" data-rensave="${esc(x.name)}">저장</button><button class="btn sm" data-rencancel>취소</button></div>`
-    :`<div class="srow"><div class="sn"><b>${esc(x.name)}</b><span class="small">${[x.rec?`레시피 ${x.rec}개`:"",x.at?`소스바 ${x.at}곳`:"소스바에 없음"].filter(Boolean).join(" · ")}</span></div>
-      <button class="btn sm" data-ren="${esc(x.name)}">이름 바꾸기</button>${x.rec?"":`<button class="btn sm warn" data-rmsc="${esc(x.name)}">삭제</button>`}</div>`;
-  app.innerHTML=`<p class="small" style="margin-top:0">소스바의 소스통에 넣을 소스 목록이에요. 여기서 추가한 소스는 소스통을 고를 때 목록에 나와요. 이름을 바꾸면 레시피와 모든 가게 소스바에서 함께 바뀌어요.</p>
+    :`<div class="srow"><div class="sn"><b>${esc(x.name)}</b><span class="small">${[x.rec?`레시피 ${x.rec}개`:"",x.at?`소스바 ${x.at}곳`:"소스바에 없음"].filter(Boolean).join(" · ")}</span>
+      ${x.alias.length?`<span class="als">${x.alias.map(a=>`<span class="al">${esc(a)}<button data-unal="${esc(a)}" data-of="${esc(x.name)}" aria-label="다른 이름 ${esc(a)} 빼기">×</button></span>`).join("")}</span>`:""}</div>
+      <span class="sb"><button class="btn sm" data-ren="${esc(x.name)}">이름 바꾸기</button><button class="btn sm" data-al="${esc(x.name)}">+ 다른 이름</button>${x.rec?"":`<button class="btn sm warn" data-rmsc="${esc(x.name)}">삭제</button>`}</span></div>`;
+  app.innerHTML=`<p class="small" style="margin-top:0">소스바의 소스통에 넣을 소스 목록이에요. 여기서 추가한 소스는 소스통을 고를 때 목록에 나와요. 이름을 바꾸면 레시피와 모든 가게 소스바에서 함께 바뀌어요. 가게마다 같은 소스를 다르게 부르면 <b>+ 다른 이름</b>으로 붙여 두세요(예: 다진 고기 = 오향우육). 다른 이름으로 놓은 소스통도 레시피에서 같이 표시돼요.</p>
   <form id="addsc" class="row" style="flex-wrap:nowrap"><input id="scn" placeholder="새 소스 이름 (예: 땅콩소스)" maxlength="30" aria-label="새 소스 이름" style="flex:1"><button class="btn pri" style="flex:none">추가</button></form>
   <div class="sec"><h3>내가 추가한 소스 (${mine.length})</h3>${mine.map(row).join("")||'<p class="small" style="margin:4px 0 6px">아직 없어요. 위에 이름을 적고 추가해 보세요.</p>'}</div>
   <div class="sec"><h3>레시피에 나오는 소스 (${rec.length})</h3>${rec.map(row).join("")}<p class="small" style="margin:8px 0 0">레시피에 쓰이는 소스는 지울 수 없고 이름만 바꿀 수 있어요.</p></div>`;
@@ -297,15 +313,29 @@ function renameSauce(oldN,newN){
   data.stores.forEach(st=>{st.zones.forEach(z=>z.rows.forEach(r=>r.forEach((v,i)=>{if(v&&norm(v)===ok)r[i]=newN})));
     for(const k of Object.keys(st.loc))if(norm(k)===ok&&k!==newN){st.loc[newN]=st.loc[k];delete st.loc[k]}});
   data.extra=data.extra.map(v=>norm(v)===ok?newN:v);
+  if(nk!==ok&&data.alias[ok]){data.alias[nk]=data.alias[ok];delete data.alias[ok]}
   editing=null;save();sauces();say(oldN===newN?"그대로 두었어요":`“${oldN}” → “${newN}”`);
 }
 function removeSauce(name,t){const k=norm(name);
-  const n=data.stores.reduce((c,st)=>c+st.zones.reduce((c2,z)=>c2+z.rows.flat().filter(v=>norm(v)===k).length,0),0);
+  const n=data.stores.reduce((c,st)=>c+st.zones.reduce((c2,z)=>c2+z.rows.flat().filter(v=>v&&ak(v)===k).length,0),0);
   if(!t.dataset.sure){t.dataset.sure=1;t.textContent=n?`소스통 ${n}개도 지워져요. 한 번 더`:"한 번 더 누르면 삭제";return}
   data.extra=data.extra.filter(v=>norm(v)!==k);
-  data.stores.forEach(st=>st.zones.forEach(z=>z.rows.forEach((r,ri)=>{z.rows[ri]=r.filter(v=>norm(v)!==k)})));
+  data.stores.forEach(st=>st.zones.forEach(z=>z.rows.forEach((r,ri)=>{z.rows[ri]=r.filter(v=>!v||ak(v)!==k)})));
+  delete data.alias[k];
   save();sauces();say(`“${name}”를 지웠어요`);
 }
+
+/* 다른 이름 붙이기·빼기. 이미 있는 소스 이름을 붙이면 두 소스가 하나로 합쳐진다(그 소스의 다른 이름도 같이 옮김) */
+function addAlias(name,a){a=String(a||"").trim().slice(0,30);const k=norm(name),n=norm(a);
+  if(!n)return say("이름을 적어 주세요");
+  if(ak(a)===k)return say("이미 같은 소스예요");
+  const am=aliasMap();if(am.has(n)){const o=sauceList().find(x=>x.key===am.get(n));return say(`이미 “${o?o.name:a}”의 다른 이름이에요`)}
+  const l=data.alias[k]||(data.alias[k]=[]);l.push(a);
+  if(data.alias[n]){l.push(...data.alias[n]);delete data.alias[n]}
+  data.extra=data.extra.filter(v=>norm(v)!==n);
+  save();sauces();say(`“${name}” = “${a}”`)}
+function removeAlias(name,a){const k=norm(name);data.alias[k]=(data.alias[k]||[]).filter(v=>norm(v)!==norm(a));if(!data.alias[k].length)delete data.alias[k];
+  addExtra(a);save();sauces();say(`“${a}”를 따로 떼었어요`)}
 
 /* 탭 첫 화면 아래(탭 바로 위)에 고정되는 버튼 줄. 두 탭이 같은 자리·같은 모양을 쓴다 */
 const ACT={
@@ -348,6 +378,8 @@ app.addEventListener("click",e=>{const t=e.target.closest("button,input");if(!t)
   if(d.rensave!==undefined)return renameSauce(d.rensave,$("ren").value);
   if(d.rencancel!==undefined){editing=null;return sauces()}
   if(d.rmsc!==undefined)return removeSauce(d.rmsc,t);
+  if(d.al!==undefined)return askName({title:`“${d.al}”의 다른 이름`,placeholder:"예: 오향우육",ok:"붙이기",onOk:v=>addAlias(d.al,v)});
+  if(d.unal!==undefined)return removeAlias(d.of,d.unal);
   const st=data.stores.find(x=>x.id===app.dataset.stid);if(!st||!location.hash.startsWith("#st-"))return;
   if(d.dot){const[zi,r,i]=d.dot.split(",").map(Number);
     if(sel&&sel.zi===zi&&sel.r===r&&sel.i===i)return openPicker(st,zi,r,i);

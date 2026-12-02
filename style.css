@@ -107,6 +107,10 @@ label{display:block;font-weight:500;margin:12px 0 4px}
 .srow .sn b{font-weight:500}
 .srow input{flex:1;min-height:40px;padding:6px 10px}
 .srow .btn{flex:none}
+.srow{flex-wrap:wrap}.srow .sn{min-width:0;flex:1 1 150px}.srow .sb{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;margin-left:auto}
+.als{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.al{display:inline-flex;align-items:center;gap:2px;background:var(--soft);color:var(--red2);border-radius:999px;padding:1px 2px 1px 10px;font-size:13px}
+.al button{border:0;background:none;color:inherit;font-size:16px;line-height:1;width:28px;height:28px;cursor:pointer}
 /* 아래 탭 */
 .tabbar{flex:none;position:relative;z-index:5;display:flex;justify-content:center;gap:4px;padding:4px max(12px,env(safe-area-inset-right)) max(4px,calc(env(safe-area-inset-bottom) - 18px)) max(12px,env(safe-area-inset-left));background:var(--bar);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);border-top:.5px solid var(--line)}
 .tab{flex:1;max-width:200px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:50px;color:var(--mut);text-decoration:none;font-size:11px;font-weight:500;letter-spacing:-.01em;border-radius:12px}
