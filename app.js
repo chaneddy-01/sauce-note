@@ -1,0 +1,262 @@
+/* 소스노트 앱 본체. recipes.js 다음에 불러온다. */
+"use strict";
+{
+const TASTES=["전체","고소","매콤","새콤","담백","내 소스"];
+/* 앱 정보. 배포할 때 VERSION을 올리고 sw.js의 VERSION도 같이 올린다.
+   SCHEMA는 저장 데이터 모양이 바뀔 때만 올리고 migrate()에 변환을 추가한다. */
+const APP={id:"sauce-note",name:"소스노트",version:"1.2.0",schema:2};
+const KEY="sauce-note-v1",MAXR=8,MAXN=12; // KEY는 바꾸면 기존 사용자 데이터가 사라지므로 고정
+let sel=null; // 가게 편집에서 고른 소스통 {zi,r,i}
+let data={custom:[],stores:[],cur:null};
+let filter="전체",q="",checks={};
+const $=id=>document.getElementById(id);
+const app=$("app"),top=$("top"),toast=$("toast"),dlg=$("pick");
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const enc=s=>esc(encodeURIComponent(s));
+const norm=s=>String(s??"").replace(/\s+/g,"");
+const all=()=>DEF.concat(data.custom);
+const uid=()=>Math.random().toString(36).slice(2,9);
+const POT=`<svg viewBox="0 0 84 64" aria-hidden="true"><ellipse cx="42" cy="52" rx="34" ry="7" fill="#000" opacity=".18"/><path d="M8 26h68c0 18-14 28-34 28S8 44 8 26z" fill="#2a1a16"/><ellipse cx="42" cy="26" rx="34" ry="9" fill="#3a2520"/><path d="M42 17.5c-2 4-2 13 0 17-14 0-28-3-28-8.5s14-8.5 28-8.5z" fill="#e2352b"/><path d="M42 17.5c14 0 28 3 28 8.5s-14 8.5-28 8.5c2-4 2-13 0-17z" fill="#f4e6d6"/><circle cx="26" cy="25" r="2" fill="#f2b705"/><circle cx="32" cy="29" r="1.6" fill="#7a0f0a"/><circle cx="56" cy="24" r="2.2" fill="#9bc06b"/><circle cx="62" cy="28" r="1.6" fill="#c9a77d"/><path d="M30 12c-3-4 3-6 0-10M54 12c-3-4 3-6 0-10" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" opacity=".7"/></svg>`;
+
+/* 저장된 데이터·백업 파일을 앱이 쓸 수 있는 모양으로 정리 */
+const isObj=x=>x&&typeof x==="object"&&!Array.isArray(x);
+function cleanZone(z){if(!isObj(z))return null;
+  let rows=Array.isArray(z.rows)?z.rows.filter(Array.isArray).slice(0,MAXR).map(r=>r.slice(0,MAXN).map(v=>typeof v==="string"?v.slice(0,30):"")):[];
+  if(!rows.length)rows=[[]];
+  return{id:String(z.id||uid()),name:String(z.name||"소스대").slice(0,30),rows}}
+function cleanStore(x){if(!isObj(x))return null;
+  return{id:String(x.id||uid()),name:String(x.name||"이름 없는 가게").slice(0,40),loc:isObj(x.loc)?x.loc:{},zones:Array.isArray(x.zones)?x.zones.map(cleanZone).filter(Boolean):[]}}
+function cleanSauce(s){if(!isObj(s)||!Array.isArray(s.items))return null;
+  return{...s,id:String(s.id||"my-"+uid()),custom:true,name:String(s.name||"이름 없는 소스"),taste:Array.isArray(s.taste)?s.taste:[],hot:+s.hot||0,
+    items:s.items.filter(Array.isArray).map(i=>[String(i[0]??""),String(i[1]??"")]).filter(i=>i[0])}}
+/* 예전 모양의 데이터를 지금 모양으로. schema 1(v1.0): 가게에 zones 없음 → cleanStore가 빈 배열로 채움 */
+function migrate(d){if(!isObj(d))return{};const v=+d.schema||1;if(v>APP.schema)throw new Error("newer");return d}
+function clean(d){d=migrate(d);return{schema:APP.schema,custom:Array.isArray(d.custom)?d.custom.map(cleanSauce).filter(Boolean):[],stores:Array.isArray(d.stores)?d.stores.map(cleanStore).filter(Boolean):[],cur:d.cur??null}}
+let readOnly=false; // 더 새 버전 앱이 저장한 데이터면 덮어쓰지 않음
+try{const s=localStorage.getItem(KEY);if(s)data=clean(JSON.parse(s))}catch(e){if(e.message==="newer")readOnly=true}
+function say(t){toast.textContent=t;toast.classList.add("on");clearTimeout(say.t);say.t=setTimeout(()=>toast.classList.remove("on"),1800)}
+function save(){if(readOnly)return say("더 새 버전에서 만든 데이터라 저장하지 않았어요. 앱을 업데이트해 주세요");try{localStorage.setItem(KEY,JSON.stringify(data))}catch(e){say("저장 공간에 쓸 수 없어요")}}
+const store=()=>data.stores.find(s=>s.id===data.cur)||data.stores[0]||null;
+const hot=n=>n?"맵기 "+"●".repeat(n)+"○".repeat(3-n):"";
+const tags=s=>(s.taste||[]).map(t=>`<span class="tag">${esc(t)}</span>`).join("")+(s.custom?'<span class="tag">내 소스</span>':"");
+
+/* 소스바 자리: 줄은 위에서부터, 소스통은 왼쪽부터. 빈 문자열은 간격용 빈 자리 */
+const spot=(z,r,i)=>`${z.name} · ${r+1}줄 ${i+1}번째`;
+const widest=z=>Math.max(1,...z.rows.map(r=>r.length));
+function spots(st,name){const k=norm(name),out=[];
+  st.zones.forEach(z=>z.rows.forEach((row,r)=>row.forEach((v,c)=>{if(v&&norm(v)===k)out.push(spot(z,r,c))})));return out}
+function filled(st){return st.zones.reduce((n,z)=>n+z.rows.flat().filter(Boolean).length,0)}
+function ingredients(){const m=new Map();
+  all().forEach(s=>s.items.forEach(i=>{const k=norm(i[0]);if(k&&!m.has(k))m.set(k,i[0])}));
+  data.stores.forEach(st=>st.zones.forEach(z=>z.rows.flat().forEach(v=>{const k=norm(v);if(k&&!m.has(k))m.set(k,v)})));
+  return[...m.values()].sort((a,b)=>a.localeCompare(b,"ko"))}
+
+function head(o){
+  top.className="top"+(o.back?" sub":"");
+  top.innerHTML=o.back?`<a class="back" href="${o.back[1]}">‹ ${esc(o.back[0])}</a><h1>${esc(o.title)}</h1>`
+    :`<div><h1>${esc(o.title)}</h1><p>${esc(o.sub)}</p></div>${POT}`;
+  document.title=o.back?`${o.title} · 소스노트`:"소스노트";
+}
+
+/* ── 레시피 탭 ── */
+function home(){
+  head({title:"소스노트",sub:"훠궈집 소스바에서 꺼내 보는 내 소스 레시피"});
+  const list=all().filter(s=>(filter==="전체"||(filter==="내 소스"?s.custom:s.taste.includes(filter)))&&(!q||(s.name+s.items.map(i=>i[0]).join(" ")).includes(q)));
+  app.innerHTML=`<input id="q" type="search" placeholder="소스 이름이나 재료로 찾기 (예: 고수)" value="${esc(q)}" aria-label="검색">
+  <div class="chips">${TASTES.map(t=>`<button class="chip" data-f="${t}" aria-pressed="${t===filter}">${t}</button>`).join("")}</div>
+  <div class="list">${list.map(s=>`<a class="card" href="#s-${enc(s.id)}"><div class="row"><b>${esc(s.name)}</b><span class="hot">${hot(s.hot)}</span></div>
+   <div class="d">${esc(s.desc||s.items.map(i=>i[0]).join(", "))}</div><div class="row" style="margin-top:6px">${tags(s)}</div></a>`).join("")||'<p class="empty">찾는 소스가 없어요.</p>'}</div>
+  <a class="btn" href="#new" style="width:100%;margin-top:14px">+ 내 소스 추가</a>
+  <p class="small" style="margin-top:18px">기본 레시피는 널리 알려진 조합이에요. 양은 매장 소스 스푼 기준이니 맛보며 조절하세요. 입력한 내용은 이 폰에 저장돼요.</p>`;
+  const qi=$("q");qi.oninput=()=>{q=qi.value.trim();const p=qi.selectionStart;home();const n=$("q");n.focus();n.setSelectionRange(p,p)};
+}
+
+function mapOf(st,s,ck){
+  const idx=new Map();s.items.forEach((it,i)=>{const k=norm(it[0]);if(!idx.has(k))idx.set(k,i)});
+  return st.zones.map(z=>`<div class="zone"><div class="zn">${esc(z.name)}</div><div class="bar"><div class="rows" style="--c:${widest(z)}">${z.rows.map(row=>`<div class="line">${row.map(v=>{
+    if(!v)return`<div class="dot gap"></div>`;
+    const i=idx.get(norm(v));
+    if(i===undefined)return`<div class="dot"><span>${esc(v)}</span></div>`;
+    return`<div class="dot hit${ck[i]?" done":""}" data-i="${i}"><i>${i+1}</i><span>${esc(v)}</span></div>`}).join("")}</div>`).join("")}</div></div></div>`).join("");
+}
+
+function detail(id){
+  const s=all().find(x=>x.id===id);if(!s){location.hash="";return}
+  head({back:["레시피","#"],title:s.name});
+  const st=store(),ck=checks[id]||(checks[id]={});
+  let where;
+  if(!st)where=`<p class="empty" style="padding:12px 0">아직 등록한 가게가 없어요.<br><a class="btn pri" href="#stores" style="margin-top:10px">가게 추가하기</a></p>`;
+  else{
+    const chips=data.stores.length>1?`<div class="chips" style="margin-bottom:4px">${data.stores.map(x=>`<button class="chip" data-st="${esc(x.id)}" aria-pressed="${x.id===st.id}">${esc(x.name)}</button>`).join("")}</div>`:`<p style="margin:0;font-weight:700">${esc(st.name)}</p>`;
+    if(!st.zones.length)where=chips+`<p class="empty" style="padding:12px 0">이 가게 소스바를 아직 그리지 않았어요.<br><a class="btn pri" href="#st-${enc(st.id)}" style="margin-top:10px">소스바 그리기</a></p>`;
+    else{
+      const miss=s.items.map((it,i)=>spots(st,it[0]).length?"":`${i+1} ${esc(it[0])}`).filter(Boolean);
+      where=chips+mapOf(st,s,ck)+(miss.length?`<p class="small" style="margin:10px 0 0">이 가게 소스바에 없는 재료: ${miss.join(", ")}</p>`:"")
+      +`<a class="btn sm" href="#st-${enc(st.id)}" style="margin-top:12px">이 가게 소스바 고치기</a>`;
+    }
+  }
+  app.innerHTML=`<div class="row">${tags(s)}<span class="hot">${hot(s.hot)}</span></div>
+  ${s.desc?`<p style="margin:8px 0 0;color:var(--mut)">${esc(s.desc)}</p>`:""}
+  <div class="sec"><h3>레시피 · 담으면서 체크</h3>${s.items.map((it,i)=>`<label class="ing${ck[i]?" done":""}"><input type="checkbox" data-ck="${i}"${ck[i]?" checked":""}><i class="num">${i+1}</i><span class="n">${esc(it[0])}</span><span class="a">${esc(it[1])}</span></label>`).join("")}
+  ${s.tip?`<div class="tip">${esc(s.tip)}</div>`:""}${s.src?`<p class="small" style="margin:8px 0 0">출처: ${esc(s.src)}</p>`:""}</div>
+  <div class="sec"><h3>가게별 소스 위치</h3>${where}</div>
+  ${s.custom?`<div class="nav" style="margin-top:18px"><button class="btn warn" data-del="${esc(s.id)}">이 소스 삭제</button></div>`:""}`;
+  app.dataset.sid=id;
+}
+
+function newSauce(){
+  head({back:["레시피","#"],title:"내 소스 추가"});
+  app.innerHTML=`<form id="ns"><label for="nn" style="margin-top:0">소스 이름</label><input id="nn" required placeholder="예: 나만의 마늘폭탄">
+  <label for="nd">한 줄 설명</label><input id="nd" placeholder="예: 소고기에 찍어 먹기">
+  <label>맛</label><div class="chips" id="nt">${TASTES.slice(1,5).map(t=>`<button type="button" class="chip" data-t="${t}" aria-pressed="false">${t}</button>`).join("")}</div>
+  <label for="nh">맵기</label><select id="nh"><option value="0">안 매움</option><option value="1">약간</option><option value="2">보통</option><option value="3">아주 매움</option></select>
+  <label for="ni">재료 (한 줄에 하나, "재료 / 양")</label><textarea id="ni" rows="7" placeholder="땅콩소스 / 2스푼&#10;다진 마늘 / 1스푼&#10;고수 / 조금"></textarea>
+  <label for="np">팁 (선택)</label><input id="np" placeholder="예: 육수 반 국자로 풀기">
+  <button class="btn pri" style="margin-top:16px;width:100%">저장</button></form>`;
+  $("nt").onclick=e=>{const b=e.target.closest("[data-t]");if(b)b.setAttribute("aria-pressed",b.getAttribute("aria-pressed")!=="true")};
+  $("ns").onsubmit=e=>{e.preventDefault();
+    const items=$("ni").value.split("\n").map(l=>l.split("/").map(x=>x.trim())).filter(p=>p[0]).map(p=>[p[0].slice(0,30),(p[1]||"적당히").slice(0,20)]);
+    if(!items.length){say("재료를 한 줄 이상 적어 주세요");return}
+    const s={id:"my-"+uid(),custom:true,name:$("nn").value.trim().slice(0,30),desc:$("nd").value.trim().slice(0,60),
+      taste:[...document.querySelectorAll("#nt [aria-pressed=true]")].map(b=>b.dataset.t),hot:+$("nh").value,items,tip:$("np").value.trim().slice(0,120)};
+    data.custom.push(s);save();say("소스를 저장했어요");location.hash="s-"+encodeURIComponent(s.id)};
+}
+
+/* ── 가게별 소스바 탭 ── */
+function stores(){
+  head({title:"가게별 소스바",sub:"자주 가는 지점의 소스바 배치를 그려 두세요"});
+  const cur=store();
+  app.innerHTML=`<form id="addst" class="row" style="flex-wrap:nowrap"><input id="stn" placeholder="예: 하이디라오 명동점" aria-label="가게 이름" style="flex:1"><button class="btn pri" style="flex:none">추가</button></form>
+  <div class="list" style="margin-top:14px">${data.stores.map(x=>`<a class="card" href="#st-${enc(x.id)}"><div class="row"><b>${esc(x.name)}</b>${cur&&x.id===cur.id&&data.stores.length>1?'<span class="tag">레시피에 표시 중</span>':""}<span class="go">›</span></div>
+   <div class="d">${x.zones.length?`구역 ${x.zones.length}개 · 재료 ${filled(x)}개 배치`:"아직 소스바를 그리지 않았어요"}</div></a>`).join("")||'<p class="empty">등록된 가게가 없어요.<br>위에 가게 이름을 적고 추가해 보세요.</p>'}</div>
+  <div class="sec"><h3>백업</h3><p class="small" style="margin-top:0">폰을 바꾸거나 앱을 지우기 전에 백업 파일을 저장해 두세요. 내 소스와 가게 소스바가 모두 들어 있어요.</p>
+  <div class="row"><button class="btn" id="exp">백업 파일 저장</button><label class="btn" style="margin:0">백업 불러오기<input type="file" id="imp" accept=".json,application/json" hidden></label></div></div>
+  <p class="small" style="text-align:center;margin-top:18px">${APP.name} v${APP.version} · 입력한 내용은 이 기기에만 저장되고 어디로도 보내지 않아요.</p>`;
+  $("exp").onclick=()=>{const b=new Blob([JSON.stringify({app:APP.id,appVersion:APP.version,savedAt:new Date().toISOString(),...data},null,1)],{type:"application/json"});const a=document.createElement("a");
+    a.href=URL.createObjectURL(b);a.download="sauce-note-backup.json";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000)};
+  $("imp").onchange=async e=>{const f=e.target.files[0];if(!f)return;
+    let d;try{d=JSON.parse(await f.text())}catch(err){return say("백업 파일을 읽을 수 없어요")}
+    if(!isObj(d)||(d.app&&d.app!==APP.id)||!("stores" in d||"custom" in d))return say("소스노트 백업 파일이 아니에요");
+    try{data=clean(d)}catch(err){return say("더 새 버전 앱에서 만든 백업이에요. 앱을 업데이트해 주세요")}
+    readOnly=false;save();say("백업을 불러왔어요");stores()};
+  $("addst").onsubmit=e=>{e.preventDefault();const n=$("stn").value.trim();if(!n)return;
+    const s={id:uid(),name:n.slice(0,40),loc:{},zones:[{id:uid(),name:"소스대 1",rows:[[],[]]}]};
+    data.stores.push(s);data.cur=s.id;save();say("가게를 추가했어요");location.hash="st-"+encodeURIComponent(s.id)};
+}
+
+function storeEdit(id){
+  const st=data.stores.find(x=>x.id===id);if(!st){location.hash="stores";return}
+  head({back:["가게 목록","#stores"],title:st.name});
+  if(sel&&st.zones[sel.zi]?.rows[sel.r]?.[sel.i]===undefined)sel=null;
+  const placed=new Set(st.zones.flatMap(z=>z.rows.flat()).filter(Boolean).map(norm));
+  const need=[...new Set(all().flatMap(s=>s.items.map(i=>i[0])))].filter(n=>!placed.has(norm(n)));
+  const isCur=store()?.id===st.id;
+  const isSel=(zi,r,i)=>sel&&sel.zi===zi&&sel.r===r&&sel.i===i;
+  app.innerHTML=`<p class="small" style="margin-top:0">실제 소스바를 앞에서 본 모습대로 그려 주세요. 줄 끝의 <b>+</b>로 소스통을 추가하고, 소스통을 누르면 옮기거나 바꿀 수 있어요. 간격이 필요하면 빈 자리를 넣으세요.</p>
+  ${st.zones.map((z,zi)=>`<div class="sec">
+    <div class="zhead"><input data-zn="${zi}" value="${esc(z.name)}" aria-label="구역 이름 (예: 입구 쪽 소스대)">${zi?`<button class="btn sm" data-op="up" data-z="${zi}" aria-label="구역을 위로 옮기기">↑</button>`:""}<button class="btn sm warn" data-op="del-zone" data-z="${zi}">삭제</button></div>
+    <div class="bar wide" style="margin-top:10px"><div class="rows ed" style="--c:${widest(z)+1.4}">${z.rows.map((row,r)=>`<div class="eline"><span class="ln">${r+1}</span><div class="line">${row.length?"":`<button class="btn sm" data-op="rm-row" data-z="${zi}" data-r="${r}">빈 줄 삭제</button>`}${row.map((v,i)=>`<button class="dot${v?"":" gap"}${isSel(zi,r,i)?" sel":""}" data-dot="${zi},${r},${i}" aria-label="${esc(spot(z,r,i))}: ${v?esc(v):"빈 자리"}"><span>${v?esc(v):"빈 자리"}</span></button>`).join("")}</div><button class="add" data-add="${zi},${r}" aria-label="${r+1}줄에 소스통 추가">+</button></div>`).join("")}</div></div>
+    <div class="ctl"><button class="btn sm" data-op="add-row" data-z="${zi}">+ 줄 추가</button><span class="small">소스통은 줄마다 가운데 정렬돼요</span></div>
+  </div>`).join("")}
+  <button class="btn" data-op="add-zone" style="width:100%;margin-top:14px">+ 구역 추가 (다른 소스대·벽쪽 선반 등)</button>
+  ${need.length?`<div class="sec"><h3>레시피 재료 중 아직 자리가 없는 것 (${need.length})</h3><div class="chips" style="margin-top:4px">${need.map(n=>`<span class="tag">${esc(n)}</span>`).join("")}</div></div>`:`<p class="small" style="text-align:center;margin-top:14px">레시피에 나오는 재료를 모두 배치했어요.</p>`}
+  <div class="sec"><h3>가게 설정</h3><label for="stname" style="margin-top:0">가게 이름</label><input id="stname" value="${esc(st.name)}">
+  <div class="row" style="margin-top:12px">${isCur?'<span class="small">레시피 화면에서 이 가게를 보여 주고 있어요.</span>':'<button class="btn sm" data-op="def">레시피에서 이 가게 보기</button>'}<button class="btn sm warn" data-op="del-store" style="margin-inline-start:auto">가게 삭제</button></div></div>
+  ${toolOf(st)}`;
+  document.body.classList.toggle("tooling",!!sel);
+  app.dataset.stid=id;
+}
+
+/* 소스통을 고르면 아래에 뜨는 도구: 좌우·위아래로 옮기기, 재료 바꾸기, 삭제 */
+function toolOf(st){if(!sel)return"";
+  const z=st.zones[sel.zi],row=z.rows[sel.r],v=row[sel.i],dis=c=>c?"":" disabled";
+  return`<div class="tool" role="toolbar" aria-label="소스통 옮기기"><div class="tt"><b>${esc(v||"빈 자리")}<small>${esc(spot(z,sel.r,sel.i))}</small></b><button data-mv="del">삭제</button><button class="ok" data-mv="done">완료</button></div>
+  <div class="tb"><button class="arr" data-mv="left" aria-label="왼쪽으로"${dis(sel.i>0)}>←</button><button class="arr" data-mv="right" aria-label="오른쪽으로"${dis(sel.i<row.length-1)}>→</button><button class="arr" data-mv="up" aria-label="윗줄로"${dis(sel.r>0)}>↑</button><button class="arr" data-mv="down" aria-label="아랫줄로"${dis(sel.r<z.rows.length-1)}>↓</button>
+  <button data-mv="pick" style="margin-inline-start:auto">재료 바꾸기</button></div></div>`}
+
+function move(st,mv){if(!sel)return;
+  const z=st.zones[sel.zi],row=z.rows[sel.r],{r,i}=sel;
+  if(mv==="done"){sel=null;return storeEdit(st.id)}
+  if(mv==="pick")return openPicker(st,sel.zi,r,i);
+  if(mv==="del"){row.splice(i,1);sel=null;save();return storeEdit(st.id)}
+  if(mv==="left"&&i>0){[row[i-1],row[i]]=[row[i],row[i-1]];sel.i--}
+  else if(mv==="right"&&i<row.length-1){[row[i+1],row[i]]=[row[i],row[i+1]];sel.i++}
+  else if(mv==="up"||mv==="down"){const to=r+(mv==="up"?-1:1),dest=z.rows[to];if(!dest)return;
+    if(dest.length>=MAXN)return say(`한 줄에 소스통은 ${MAXN}개까지예요`);
+    const j=Math.min(i,dest.length);dest.splice(j,0,row.splice(i,1)[0]);sel={zi:sel.zi,r:to,i:j}}
+  else return;
+  save();storeEdit(st.id);
+}
+
+function editOp(st,op,zi,t){const z=st.zones[zi],ok=()=>{save();storeEdit(st.id)};
+  const sure=msg=>{if(t.dataset.sure)return true;t.dataset.sure=1;t.textContent=msg;return false};
+  sel=null;
+  switch(op){
+  case"add-zone":st.zones.push({id:uid(),name:"소스대 "+(st.zones.length+1),rows:[[],[]]});ok();say("구역을 추가했어요");return;
+  case"up":if(zi>0){[st.zones[zi-1],st.zones[zi]]=[st.zones[zi],st.zones[zi-1]];ok()}return;
+  case"add-row":if(z.rows.length>=MAXR)return say(`줄은 ${MAXR}개까지 만들 수 있어요`);z.rows.push([]);return ok();
+  case"rm-row":{const r=+t.dataset.r;if(z.rows.length<=1)return say("줄이 하나는 있어야 해요");if(z.rows[r]?.length)return;z.rows.splice(r,1);return ok()}
+  case"del-zone":if(z.rows.flat().length&&!sure("정말 삭제"))return;st.zones.splice(zi,1);ok();say("구역을 삭제했어요");return;
+  case"def":data.cur=st.id;ok();say("레시피 화면에서 이 가게를 보여 줘요");return;
+  case"del-store":if(!sure("한 번 더 누르면 삭제"))return;data.stores=data.stores.filter(x=>x!==st);if(data.cur===st.id)data.cur=null;save();say("가게를 삭제했어요");location.hash="stores";return;
+  }}
+
+/* 소스통에 들어갈 재료 고르기 창. fresh=방금 + 로 만든 소스통(고르지 않고 닫으면 없앰) */
+function openPicker(st,zi,r,i,fresh){
+  const z=st.zones[zi],row=z.rows[r],cur=row[i],here=new Map();let picked=false;
+  st.zones.forEach(zz=>zz.rows.forEach((rw,rr)=>rw.forEach((v,ii)=>{if(v&&!(zz===z&&rr===r&&ii===i)){const k=norm(v);here.set(k,(here.has(k)?here.get(k)+", ":"")+spot(zz,rr,ii))}})));
+  dlg.innerHTML=`<div class="sheet"><div class="sheet-h"><b>${esc(spot(z,r,i))}</b><button class="btn sm" data-x>닫기</button></div>
+  <input id="pq" type="search" placeholder="재료 찾기 · 없으면 새 이름 입력" autocomplete="off" aria-label="재료 찾기">
+  <div class="plist" id="pl"></div><button class="btn" data-gap>빈 자리로 두기 (간격용)</button></div>`;
+  const pq=$("pq"),pl=$("pl");
+  const draw=()=>{const v=pq.value.trim(),names=ingredients(),k=norm(v);
+    const f=names.filter(n=>!k||norm(n).includes(k)).sort((a,b)=>here.has(norm(a))-here.has(norm(b)));
+    pl.innerHTML=(v&&!names.some(n=>norm(n)===k)?`<button class="pi new" data-pick="${esc(v)}">“${esc(v)}” 새 재료로 넣기</button>`:"")
+      +f.map(n=>`<button class="pi${cur&&norm(n)===norm(cur)?" on":""}" data-pick="${esc(n)}"><span>${esc(n)}</span>${here.has(norm(n))?`<span class="small">${esc(here.get(norm(n)))}</span>`:""}</button>`).join("")};
+  pq.oninput=draw;draw();
+  const put=v=>{picked=true;row[i]=v.slice(0,30);sel={zi,r,i};save();dlg.close();storeEdit(st.id);say(v?`${spot(z,r,i)}: ${v}`:"빈 자리를 넣었어요")};
+  dlg.onclose=()=>{dlg.onclose=null;if(fresh&&!picked){row.splice(i,1);sel=null;save();storeEdit(st.id)}};
+  dlg.onclick=e=>{if(e.target===dlg)return dlg.close();const b=e.target.closest("button");if(!b)return;
+    if(b.dataset.x!==undefined)dlg.close();else if(b.dataset.gap!==undefined)put("");else if(b.dataset.pick!==undefined)put(b.dataset.pick)};
+  dlg.showModal();
+}
+
+function route(){let h=location.hash.slice(1);try{h=decodeURIComponent(h)}catch(e){}
+  dlg.onclose=null;if(dlg.open)dlg.close();
+  sel=null;document.body.classList.remove("tooling");
+  const tab=h==="stores"||h.startsWith("st-")?"s":"r";
+  document.querySelectorAll(".tab").forEach(a=>{if(a.dataset.tab===tab)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current")});
+  if(h.startsWith("st-"))storeEdit(h.slice(3));else if(h.startsWith("s-"))detail(h.slice(2));else if(h==="stores")stores();else if(h==="new")newSauce();else home();
+  window.scrollTo(0,0)}
+
+app.addEventListener("click",e=>{const t=e.target.closest("button,input");if(!t)return;const d=t.dataset;
+  if(d.f){filter=d.f;home();return}
+  if(d.ck!==undefined){const id=app.dataset.sid;(checks[id]||(checks[id]={}))[d.ck]=t.checked;t.closest(".ing").classList.toggle("done",t.checked);
+    app.querySelectorAll(`[data-i="${d.ck}"]`).forEach(x=>x.classList.toggle("done",t.checked));return}
+  if(d.st){data.cur=d.st;save();detail(app.dataset.sid);return}
+  if(d.del){if(d.sure){data.custom=data.custom.filter(x=>x.id!==d.del);save();location.hash=""}else{d.sure=1;t.textContent="한 번 더 누르면 삭제"}return}
+  const st=data.stores.find(x=>x.id===app.dataset.stid);if(!st||!location.hash.startsWith("#st-"))return;
+  if(d.dot){const[zi,r,i]=d.dot.split(",").map(Number);
+    if(sel&&sel.zi===zi&&sel.r===r&&sel.i===i)return openPicker(st,zi,r,i);
+    sel={zi,r,i};return storeEdit(st.id)}
+  if(d.add){const[zi,r]=d.add.split(",").map(Number),row=st.zones[zi].rows[r];
+    if(row.length>=MAXN)return say(`한 줄에 소스통은 ${MAXN}개까지예요`);
+    row.push("");sel={zi,r,i:row.length-1};storeEdit(st.id);return openPicker(st,zi,r,row.length-1,true)}
+  if(d.mv)return move(st,d.mv);
+  if(d.op)editOp(st,d.op,+d.z,t);
+});
+app.addEventListener("change",e=>{const t=e.target,st=data.stores.find(x=>x.id===app.dataset.stid);if(!st)return;
+  if(t.dataset.zn!==undefined){const z=st.zones[+t.dataset.zn];if(!z)return;z.name=t.value.trim().slice(0,30)||"소스대";t.value=z.name;save();say("구역 이름을 바꿨어요")}
+  if(t.id==="stname"){const v=t.value.trim().slice(0,40);if(!v){t.value=st.name;return}st.name=v;save();head({back:["가게 목록","#stores"],title:v});say("가게 이름을 바꿨어요")}
+});
+app.addEventListener("keydown",e=>{if(e.key==="Enter"&&(e.target.dataset.zn!==undefined||e.target.id==="stname")){e.preventDefault();e.target.blur()}});
+window.addEventListener("hashchange",route);
+route();
+
+/* 오프라인 캐시. 새 버전이 설치되면 다음에 열 때 적용된다 */
+if("serviceWorker" in navigator&&location.protocol==="https:"){
+  const had=!!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register("sw.js").catch(()=>{});
+  navigator.serviceWorker.addEventListener("controllerchange",()=>{if(had)say("새 버전을 받았어요. 앱을 다시 열면 적용돼요")});
+}
+}

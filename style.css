@@ -1,0 +1,112 @@
+/* VOICE: 훠궈집 소스바 앞에서 한 손으로 빠르게 보는 메모장
+   IDEA: 소스바에 붙은 주문 전표 — 재료 줄마다 체크하고, 소스바 지도에서 자리를 찾는다
+   PICTURE: 가게별 소스바를 칸으로 그린 지도, 레시피 재료가 빨갛게 켜진다
+   COLOUR and TYPE: 고추 빨강 바탕 + 흰 카드 + 참깨 노랑 포인트 / Black Han Sans + Noto Sans KR
+   LAYOUT: 한 열, 폰 우선, 아래 탭 두 개(레시피 / 가게별 소스바) */
+:root{color-scheme:light dark;
+--bg:light-dark(#f6f1ec,#160f0d);--card:light-dark(#fff,#241916);--ink:light-dark(#22140f,#f5ebe4);
+--mut:light-dark(#7a6259,#b9a49a);--line:light-dark(#eadfd7,#3a2b26);
+--red:#c2231b;--red2:light-dark(#a61b14,#e0453b);--yel:#f2b705;--soft:light-dark(#fbe9e4,#3a1d19);
+--bar:light-dark(rgb(246 241 236/.86),rgb(22 15 13/.86))}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans KR",system-ui,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+button,input,textarea,select{font:inherit;color:inherit}
+h1,h2{font-family:"Black Han Sans","Noto Sans KR",sans-serif;font-weight:400;line-height:1.1;margin:0;text-wrap:balance}
+.top{background:var(--red);color:#fff;padding:calc(20px + env(safe-area-inset-top)) max(5vw,16px,env(safe-area-inset-right)) 22px max(5vw,16px,env(safe-area-inset-left));display:flex;align-items:center;gap:14px}
+.top h1{font-size:36px}.top p{margin:4px 0 0;opacity:.88;font-size:14px}
+.top svg{flex:none;width:84px;height:64px;margin-inline-start:auto}
+.top.sub{display:block;padding-top:calc(8px + env(safe-area-inset-top));padding-bottom:18px}
+.top.sub h1{font-size:28px}
+.back{display:inline-flex;align-items:center;min-height:44px;margin-inline-start:-6px;padding:0 6px;color:#fff;text-decoration:none;font-size:16px;opacity:.92}
+.wrap{max-width:720px;margin:0 auto;padding:16px max(4vw,14px) calc(96px + env(safe-area-inset-bottom))}
+.nav{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-weight:500;text-decoration:none;color:inherit}
+.btn.pri{background:var(--red);border-color:var(--red);color:#fff}
+.btn.sm{min-height:36px;padding:0 12px;font-size:14px;border-radius:10px}
+.btn.warn{color:var(--red2)}
+.btn:focus-visible,input:focus-visible,textarea:focus-visible,.chip:focus-visible,.card:focus-visible,.dot:focus-visible,.add:focus-visible,.tool button:focus-visible,.tab:focus-visible{outline:3px solid var(--yel);outline-offset:2px}
+input,textarea,select{width:100%;min-height:44px;font-size:16px;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--card)}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 14px}
+.chip{min-height:36px;padding:0 14px;border-radius:99px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-size:14px}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.list{display:grid;gap:10px}
+.card{display:block;width:100%;text-align:start;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 16px;cursor:pointer;color:inherit;text-decoration:none}
+.card b{font-size:18px}.card .d{color:var(--mut);font-size:14px;margin-top:2px}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.tag{font-size:13px;padding:1px 8px;border-radius:99px;background:var(--soft);color:var(--red2);white-space:nowrap}
+.hot{font-size:13px;color:var(--red2);white-space:nowrap;margin-inline-start:auto}
+.go{margin-inline-start:auto;color:var(--mut);font-size:22px;line-height:1}
+.empty{color:var(--mut);text-align:center;padding:28px 8px}
+.sec{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:6px 16px 12px;margin-top:14px}
+.sec h3{font-size:15px;margin:12px 0 6px;color:var(--mut);font-weight:700}
+.num{font-style:normal;flex:none;min-width:22px;height:22px;padding:0 5px;border-radius:11px;background:var(--yel);color:#22140f;font-size:12px;font-weight:700;display:inline-grid;place-items:center;line-height:1}
+.ing{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line);cursor:pointer}
+.ing:first-of-type{border-top:0}
+.ing input{width:22px;min-height:22px;height:22px;flex:none;accent-color:var(--red);margin:0}
+.ing .n{flex:1}.ing .a{font-weight:700;white-space:nowrap}
+.ing.done .n,.ing.done .a{text-decoration:line-through;color:var(--mut)}
+.ing.done .num{background:var(--line);color:var(--mut)}
+.tip{background:var(--soft);border-radius:12px;padding:10px 14px;margin:12px 0 4px;font-size:15px}
+.small{font-size:13px;color:var(--mut)}
+/* 소스바 지도 */
+.zone{margin-top:14px}
+.zn{font-weight:700;font-size:14px;margin-bottom:6px}
+/* 소스바 지도: 줄마다 원형 소스통. 줄 길이는 제각각 */
+.bar{container-type:inline-size}
+.rows{--s:clamp(46px,calc((100cqw - 20px - (var(--c) - 1) * 6px) / var(--c)),64px);display:flex;flex-direction:column;gap:8px;padding:10px;border-radius:18px;background:var(--soft);overflow-x:auto;overscroll-behavior-x:contain}
+.line{display:flex;align-items:center;gap:6px;min-height:var(--s);width:max-content;margin-inline:auto} /* 줄마다 가운데 정렬. 넘치면 왼쪽부터 스크롤 */
+.eline{display:flex;align-items:center;gap:6px;width:max-content;min-width:100%}
+.eline .ln{width:16px}.eline .add{width:36px}
+.bar.wide{margin-inline:-12px}
+.rows.ed{--s:clamp(42px,calc((100cqw - 20px - (var(--c) - 1) * 6px) / var(--c)),64px)} /* 편집 화면은 카드 여백까지 넓게 써서 + 버튼이 화면 안에 들어오게 */
+.dot{position:relative;flex:none;width:var(--s);height:var(--s);border-radius:50%;border:1.5px solid var(--line);background:var(--card);display:grid;place-items:center;padding:2px;font-size:10.5px;line-height:1.15;letter-spacing:-.04em;text-align:center;color:var(--mut);word-break:keep-all;overflow-wrap:anywhere;box-shadow:inset 0 -3px 0 rgb(0 0 0/.06)}
+.dot span{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.dot.gap{background:transparent;border-color:transparent;box-shadow:none}
+.dot.hit{background:var(--red);border-color:var(--red);color:#fff;font-weight:700;box-shadow:0 0 0 3px rgb(242 183 5/.8)}
+.dot.hit i{position:absolute;top:-5px;left:-5px;font-style:normal;background:var(--yel);color:#22140f;font-size:11px;font-weight:700;min-width:19px;height:19px;padding:0 4px;border-radius:10px;display:grid;place-items:center;line-height:1}
+.dot.hit.done{background:var(--card);border-color:var(--line);color:var(--mut);box-shadow:none;text-decoration:line-through;font-weight:500}
+.dot.hit.done i{background:var(--line);color:var(--mut)}
+.ed .dot{cursor:pointer;color:var(--ink)}
+.ed .dot.gap{border:1.5px dashed var(--mut);color:var(--mut);font-size:10.5px}
+.ed .dot.sel{border-color:var(--yel);box-shadow:0 0 0 3px var(--yel);z-index:1}
+.add{flex:none;width:36px;height:36px;border-radius:50%;border:1.5px dashed var(--mut);background:transparent;color:var(--mut);font-size:20px;line-height:1;cursor:pointer;display:grid;place-items:center;padding:0}
+.ln{flex:none;font-size:11px;color:var(--mut);text-align:center}
+.ctl{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px}
+.zhead{display:flex;gap:6px;margin-top:10px}
+.zhead input{flex:1;min-height:40px;padding:6px 10px;font-weight:700}
+.zhead .btn{flex:none;min-height:40px}
+/* 소스통을 골랐을 때 아래에 뜨는 옮기기 도구 */
+.tool{position:fixed;left:12px;right:12px;bottom:calc(72px + env(safe-area-inset-bottom));z-index:6;max-width:560px;margin:0 auto;background:var(--ink);color:var(--bg);border-radius:18px;padding:10px 12px 12px;box-shadow:0 10px 30px rgb(0 0 0/.3)}
+.tool .tt{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.tool .tt b{flex:1;font-size:15px}.tool .tt small{opacity:.7;font-weight:400;font-size:12px;margin-inline-start:4px}
+.tool .tb{display:flex;gap:6px;flex-wrap:wrap}
+.tool button{min-height:42px;min-width:44px;padding:0 12px;border:0;border-radius:12px;background:color-mix(in srgb,var(--bg) 16%,transparent);color:inherit;font-weight:500;cursor:pointer}
+.tool button.arr{font-size:18px;padding:0}
+.tool button:disabled{opacity:.3;cursor:default}
+.tool button.ok{background:var(--yel);color:#22140f;font-weight:700}
+body.tooling .wrap{padding-bottom:calc(230px + env(safe-area-inset-bottom))}
+body.tooling .panel{top:calc(12px + env(safe-area-inset-top));bottom:auto}
+label{display:block;font-weight:500;margin:12px 0 4px}
+/* 아래 탭 */
+.tabbar{position:fixed;left:0;right:0;bottom:0;z-index:5;display:flex;justify-content:center;gap:4px;padding:6px max(12px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));background:var(--bar);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);border-top:.5px solid var(--line)}
+.tab{flex:1;max-width:200px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:50px;color:var(--mut);text-decoration:none;font-size:11px;font-weight:500;letter-spacing:-.01em;border-radius:12px}
+.tab svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.tab[aria-current=page]{color:var(--ink);font-weight:700}
+.tab[aria-current=page] svg .f{fill:currentColor}
+/* 알림 */
+.panel{position:fixed;left:16px;right:16px;bottom:calc(76px + env(safe-area-inset-bottom));z-index:6;max-width:480px;margin:0 auto;background:var(--ink);color:var(--bg);padding:12px 16px;border-radius:14px;text-align:center;font-size:14px;opacity:0;transform:translateY(8px);pointer-events:none;transition:opacity .2s,transform .2s}
+.panel.on{opacity:1;transform:none}
+/* 재료 고르기 창 */
+#pick{padding:0;border:0;border-radius:20px;background:var(--card);color:var(--ink);width:min(560px,calc(100% - 24px));margin:calc(14px + env(safe-area-inset-top)) auto auto;box-shadow:0 20px 50px rgb(0 0 0/.3)}
+#pick::backdrop{background:rgb(0 0 0/.45)}
+.sheet{display:flex;flex-direction:column;gap:10px;padding:14px;max-height:min(74dvh,640px)}
+.sheet-h{display:flex;align-items:center;gap:8px}.sheet-h b{flex:1}
+.plist{overflow:auto;flex:1;border:1px solid var(--line);border-radius:12px;overscroll-behavior:contain}
+.pi{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:46px;padding:8px 14px;border:0;border-top:1px solid var(--line);background:none;text-align:start;cursor:pointer}
+.pi:first-child{border-top:0}
+.pi.on{background:var(--soft);font-weight:700}
+.pi.new{color:var(--red2);font-weight:700}
+.pi .small{text-align:end}
+@media(prefers-reduced-motion:reduce){.panel{transition:none}}
+@media(max-width:420px){.top h1{font-size:30px}.top svg{width:64px}.top.sub h1{font-size:26px}}

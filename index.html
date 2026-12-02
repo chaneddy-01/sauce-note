@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#c2231b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="소스노트">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<title>소스노트</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top" id="top"></header>
+<main class="wrap" id="app"><p class="empty">불러오는 중…</p></main>
+<nav class="tabbar" aria-label="메뉴">
+  <a class="tab" href="#" data-tab="r"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="f" d="M3 11.5h18a9 9 0 0 1-18 0z"/><path d="M3 11.5h18a9 9 0 0 1-18 0zM13.5 3 10 10M19.5 4.5 13 10.5"/></svg>레시피</a>
+  <a class="tab" href="#stores" data-tab="s"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="f" d="M4 4h16l1 5H3z"/><path d="M4 4h16l1 5H3zM3 9h18v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM9 9v11M15 9v11"/></svg>가게별 소스바</a>
+</nav>
+<div class="panel" id="toast" role="status"></div>
+<dialog id="pick" aria-label="재료 고르기"></dialog>
+<script src="recipes.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
