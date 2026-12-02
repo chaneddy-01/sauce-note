@@ -10,7 +10,8 @@
 --bar:light-dark(rgb(246 241 236/.86),rgb(22 15 13/.86))}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans KR",system-ui,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+html{height:100%}
+body{margin:0;height:100%;height:100dvh;display:flex;flex-direction:column;overflow:hidden;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans KR",system-ui,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
 button,input,textarea,select{font:inherit;color:inherit}
 h1,h2{font-family:"Black Han Sans","Noto Sans KR",sans-serif;font-weight:400;line-height:1.1;margin:0;text-wrap:balance}
 .top{background:var(--red);color:#fff;padding:calc(20px + env(safe-area-inset-top)) max(5vw,16px,env(safe-area-inset-right)) 22px max(5vw,16px,env(safe-area-inset-left));display:flex;align-items:center;gap:14px}
@@ -19,7 +20,8 @@ h1,h2{font-family:"Black Han Sans","Noto Sans KR",sans-serif;font-weight:400;lin
 .top.sub{display:block;padding-top:calc(8px + env(safe-area-inset-top));padding-bottom:18px}
 .top.sub h1{font-size:28px}
 .back{display:inline-flex;align-items:center;min-height:44px;margin-inline-start:-6px;padding:0 6px;color:#fff;text-decoration:none;font-size:16px;opacity:.92}
-.wrap{max-width:720px;margin:0 auto;padding:16px max(4vw,14px) calc(96px + env(safe-area-inset-bottom))}
+.scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch} /* 화면 틀은 고정, 가운데만 스크롤 → 아래 탭이 움직이지 않음 */
+.wrap{max-width:720px;margin:0 auto;padding:16px max(4vw,14px) 28px}
 .nav{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-weight:500;text-decoration:none;color:inherit}
 .btn.pri{background:var(--red);border-color:var(--red);color:#fff}
@@ -83,7 +85,7 @@ input,textarea,select{width:100%;min-height:44px;font-size:16px;padding:10px 12p
 .tool button.arr{font-size:18px;padding:0}
 .tool button:disabled{opacity:.3;cursor:default}
 .tool button.ok{background:var(--yel);color:#22140f;font-weight:700}
-body.tooling .wrap{padding-bottom:calc(230px + env(safe-area-inset-bottom))}
+body.tooling .wrap{padding-bottom:170px}
 body.tooling .panel{top:calc(12px + env(safe-area-inset-top));bottom:auto}
 label{display:block;font-weight:500;margin:12px 0 4px}
 /* 내 소스 추가: 재료 줄 */
@@ -101,19 +103,18 @@ label{display:block;font-weight:500;margin:12px 0 4px}
 .srow input{flex:1;min-height:40px;padding:6px 10px}
 .srow .btn{flex:none}
 /* 아래 탭 */
-.tabbar{position:fixed;left:0;right:0;bottom:0;z-index:5;display:flex;justify-content:center;gap:4px;padding:6px max(12px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));background:var(--bar);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);border-top:.5px solid var(--line)}
+.tabbar{flex:none;position:relative;z-index:5;display:flex;justify-content:center;gap:4px;padding:6px max(12px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));background:var(--bar);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);border-top:.5px solid var(--line)}
 .tab{flex:1;max-width:200px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:50px;color:var(--mut);text-decoration:none;font-size:11px;font-weight:500;letter-spacing:-.01em;border-radius:12px}
 .tab svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .tab[aria-current=page]{color:var(--ink);font-weight:700}
 .tab[aria-current=page] svg .f{fill:currentColor}
 /* 탭 첫 화면의 고정 버튼 줄: 탭 바로 위, 두 탭 같은 자리 */
-.actbar{position:fixed;left:0;right:0;bottom:calc(62px + max(8px,env(safe-area-inset-bottom)));z-index:5;display:flex;gap:8px;max-width:720px;margin:0 auto;padding:8px max(4vw,14px)}
+.actbar{flex:none;width:100%;display:flex;gap:8px;max-width:720px;margin:0 auto;padding:8px max(4vw,14px)}
 .actbar[hidden]{display:none}
 .actbar .btn{flex:1;min-height:48px;gap:6px;box-shadow:0 4px 14px rgb(0 0 0/.12);font-weight:700}
 .actbar .btn:not(.pri){background:var(--card)}
 .actbar svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
-body.acting .wrap{padding-bottom:calc(160px + env(safe-area-inset-bottom))}
-body.acting .panel{bottom:calc(136px + env(safe-area-inset-bottom))}
+body.acting .panel{bottom:calc(140px + env(safe-area-inset-bottom))}
 /* 알림 */
 .panel{position:fixed;left:16px;right:16px;bottom:calc(76px + env(safe-area-inset-bottom));z-index:6;max-width:480px;margin:0 auto;background:var(--ink);color:var(--bg);padding:12px 16px;border-radius:14px;text-align:center;font-size:14px;opacity:0;transform:translateY(8px);pointer-events:none;transition:opacity .2s,transform .2s}
 .panel.on{opacity:1;transform:none}
