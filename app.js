@@ -4,14 +4,14 @@
 const TASTES=["전체","고소","매콤","새콤","담백","내 소스"];
 /* 앱 정보. 배포할 때 VERSION을 올리고 sw.js의 VERSION도 같이 올린다.
    SCHEMA는 저장 데이터 모양이 바뀔 때만 올리고 migrate()에 변환을 추가한다. */
-const APP={id:"sauce-note",name:"소스노트",version:"1.3.1",schema:3};
+const APP={id:"sauce-note",name:"소스노트",version:"1.3.2",schema:3};
 const KEY="sauce-note-v1",MAXR=8,MAXN=12; // KEY는 바꾸면 기존 사용자 데이터가 사라지므로 고정
 let sel=null; // 가게 편집에서 고른 소스통 {zi,r,i}
 let data={custom:[],stores:[],cur:null,extra:[],rename:{}};
 let editing=null; // 소스 설정에서 이름을 고치는 중인 소스
 let filter="전체",q="",checks={};
 const $=id=>document.getElementById(id);
-const app=$("app"),top=$("top"),toast=$("toast"),dlg=$("pick");
+const app=$("app"),top=$("top"),toast=$("toast"),dlg=$("pick"),act=$("act");
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const enc=s=>esc(encodeURIComponent(s));
 const norm=s=>String(s??"").replace(/\s+/g,"");
@@ -63,7 +63,7 @@ const addExtra=v=>{if(v&&!data.extra.some(x=>norm(x)===norm(v)))data.extra.push(
 function head(o){
   top.className="top"+(o.back?" sub":"");
   top.innerHTML=o.back?`<a class="back" href="${o.back[1]}">‹ ${esc(o.back[0])}</a><h1>${esc(o.title)}</h1>`
-    :`<div><div class="hrow"><h1>${esc(o.title)}</h1>${o.action||""}</div><p>${esc(o.sub)}</p></div>${o.action?"":POT}`;
+    :`<div><h1>${esc(o.title)}</h1><p>${esc(o.sub)}</p></div>${POT}`;
   document.title=o.back?`${o.title} · 소스노트`:"소스노트";
 }
 
@@ -75,7 +75,6 @@ function home(){
   <div class="chips">${TASTES.map(t=>`<button class="chip" data-f="${t}" aria-pressed="${t===filter}">${t}</button>`).join("")}</div>
   <div class="list">${list.map(s=>`<a class="card" href="#s-${enc(s.id)}"><div class="row"><b>${esc(s.name)}</b><span class="hot">${hot(s.hot)}</span></div>
    <div class="d">${esc(s.desc||s.items.map(i=>i[0]).join(", "))}</div><div class="row" style="margin-top:6px">${tags(s)}</div></a>`).join("")||'<p class="empty">찾는 소스가 없어요.</p>'}</div>
-  <a class="btn" href="#new" style="width:100%;margin-top:14px">+ 내 소스 추가</a>
   <p class="small" style="margin-top:18px">기본 레시피는 널리 알려진 조합이에요. 양은 매장 소스 스푼 기준이니 맛보며 조절하세요. 입력한 내용은 이 폰에 저장돼요.</p>`;
   const qi=$("q");qi.oninput=()=>{q=qi.value.trim();const p=qi.selectionStart;home();const n=$("q");n.focus();n.setSelectionRange(p,p)};
 }
@@ -150,12 +149,10 @@ function newSauce(){
 
 /* ── 가게별 소스바 탭 ── */
 function stores(){
-  head({title:"가게별 소스바",sub:"자주 가는 지점의 소스바 배치를 그려 두세요",
-    action:`<a class="hbtn" href="#sauces"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>소스 설정</a>`});
+  head({title:"가게별 소스바",sub:"자주 가는 지점의 소스바 배치를 그려 두세요"});
   const cur=store();
-  app.innerHTML=`<form id="addst" class="row" style="flex-wrap:nowrap"><input id="stn" placeholder="예: 하이디라오 명동점" aria-label="가게 이름" style="flex:1"><button class="btn pri" style="flex:none">추가</button></form>
-  <div class="list" style="margin-top:14px">${data.stores.map(x=>`<a class="card" href="#st-${enc(x.id)}"><div class="row"><b>${esc(x.name)}</b>${cur&&x.id===cur.id&&data.stores.length>1?'<span class="tag">레시피에 표시 중</span>':""}<span class="go">›</span></div>
-   <div class="d">${x.zones.length?`구역 ${x.zones.length}개 · 재료 ${filled(x)}개 배치`:"아직 소스바를 그리지 않았어요"}</div></a>`).join("")||'<p class="empty">등록된 가게가 없어요.<br>위에 가게 이름을 적고 추가해 보세요.</p>'}</div>
+  app.innerHTML=`<div class="list">${data.stores.map(x=>`<a class="card" href="#st-${enc(x.id)}"><div class="row"><b>${esc(x.name)}</b>${cur&&x.id===cur.id&&data.stores.length>1?'<span class="tag">레시피에 표시 중</span>':""}<span class="go">›</span></div>
+   <div class="d">${x.zones.length?`구역 ${x.zones.length}개 · 재료 ${filled(x)}개 배치`:"아직 소스바를 그리지 않았어요"}</div></a>`).join("")||'<p class="empty">등록된 가게가 없어요.<br>아래 <b>+ 가게 추가</b>를 눌러 보세요.</p>'}</div>
   <div class="sec"><h3>백업</h3><p class="small" style="margin-top:0">폰을 바꾸거나 앱을 지우기 전에 백업 파일을 저장해 두세요. 내 소스와 가게 소스바가 모두 들어 있어요.</p>
   <div class="row"><button class="btn" id="exp">백업 파일 저장</button><label class="btn" style="margin:0">백업 불러오기<input type="file" id="imp" accept=".json,application/json" hidden></label></div></div>
   <p class="small" style="text-align:center;margin-top:18px">${APP.name} v${APP.version} · 입력한 내용은 이 기기에만 저장되고 어디로도 보내지 않아요.</p>`;
@@ -166,9 +163,7 @@ function stores(){
     if(!isObj(d)||(d.app&&d.app!==APP.id)||!("stores" in d||"custom" in d))return say("소스노트 백업 파일이 아니에요");
     try{data=clean(d)}catch(err){return say("더 새 버전 앱에서 만든 백업이에요. 앱을 업데이트해 주세요")}
     readOnly=false;save();say("백업을 불러왔어요");stores()};
-  $("addst").onsubmit=e=>{e.preventDefault();const n=$("stn").value.trim();if(!n)return;
-    const s={id:uid(),name:n.slice(0,40),loc:{},zones:[{id:uid(),name:"소스대 1",rows:[[],[]]}]};
-    data.stores.push(s);data.cur=s.id;save();say("가게를 추가했어요");location.hash="st-"+encodeURIComponent(s.id)};
+
 }
 
 function storeEdit(id){
@@ -295,12 +290,30 @@ function removeSauce(name,t){const k=norm(name);
   save();sauces();say(`“${name}”를 지웠어요`);
 }
 
+/* 탭 첫 화면 아래(탭 바로 위)에 고정되는 버튼 줄. 두 탭이 같은 자리·같은 모양을 쓴다 */
+const ACT={
+  r:`<a class="btn pri" href="#new">+ 내 소스 추가</a>`,
+  s:`<button class="btn pri" data-act="addstore">+ 가게 추가</button><a class="btn" href="#sauces"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>소스 설정</a>`};
+function actions(tab){act.innerHTML=tab?ACT[tab]:"";act.hidden=!tab;document.body.classList.toggle("acting",!!tab)}
+act.addEventListener("click",e=>{if(e.target.closest("[data-act=addstore]"))askName({title:"가게 추가",placeholder:"예: 하이디라오 명동점",ok:"추가",onOk:addStore})});
+function addStore(n){const s={id:uid(),name:n.slice(0,40),loc:{},zones:[{id:uid(),name:"소스대 1",rows:[[],[]]}]};
+  data.stores.push(s);data.cur=s.id;save();say("가게를 추가했어요");location.hash="st-"+encodeURIComponent(s.id)}
+/* 이름 하나 받는 창 */
+function askName(o){
+  dlg.innerHTML=`<form class="sheet" id="askf"><div class="sheet-h"><b>${esc(o.title)}</b><button type="button" class="btn sm" data-x>닫기</button></div>
+  <input id="askv" placeholder="${esc(o.placeholder)}" maxlength="40" autocomplete="off" aria-label="${esc(o.title)}"><button class="btn pri">${esc(o.ok)}</button></form>`;
+  dlg.onclose=null;dlg.onclick=e=>{if(e.target===dlg||e.target.closest("[data-x]"))dlg.close()};
+  $("askf").onsubmit=e=>{e.preventDefault();const v=$("askv").value.trim();if(!v)return say("이름을 적어 주세요");dlg.close();o.onOk(v)};
+  dlg.showModal();$("askv").focus();
+}
+
 function route(){let h=location.hash.slice(1);try{h=decodeURIComponent(h)}catch(e){}
   dlg.onclose=null;if(dlg.open)dlg.close();
   sel=null;document.body.classList.remove("tooling");
   editing=null;
   const tab=h==="stores"||h==="sauces"||h.startsWith("st-")?"s":"r";
   document.querySelectorAll(".tab").forEach(a=>{if(a.dataset.tab===tab)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current")});
+  actions(h===""?"r":h==="stores"?"s":null);
   if(h.startsWith("st-"))storeEdit(h.slice(3));else if(h.startsWith("s-"))detail(h.slice(2));else if(h==="stores")stores();else if(h==="sauces")sauces();else if(h==="new")newSauce();else home();
   window.scrollTo(0,0)}
 

@@ -16,11 +16,6 @@ h1,h2{font-family:"Black Han Sans","Noto Sans KR",sans-serif;font-weight:400;lin
 .top{background:var(--red);color:#fff;padding:calc(20px + env(safe-area-inset-top)) max(5vw,16px,env(safe-area-inset-right)) 22px max(5vw,16px,env(safe-area-inset-left));display:flex;align-items:center;gap:14px}
 .top h1{font-size:36px}.top p{margin:4px 0 0;opacity:.88;font-size:14px}
 .top svg{flex:none;width:84px;height:64px;margin-inline-start:auto}
-.hrow{display:flex;align-items:center;gap:10px}
-.hrow h1{flex:none}
-.hbtn{display:inline-flex;align-items:center;gap:5px;flex:none;min-height:34px;padding:0 11px;border-radius:99px;border:1px solid rgb(255 255 255/.45);background:rgb(255 255 255/.16);color:#fff;text-decoration:none;font-size:13px;font-weight:500;white-space:nowrap}
-.top .hbtn svg{flex:none;width:14px;height:14px;margin:0;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
-.hbtn:focus-visible{outline:3px solid var(--yel);outline-offset:2px}
 .top.sub{display:block;padding-top:calc(8px + env(safe-area-inset-top));padding-bottom:18px}
 .top.sub h1{font-size:28px}
 .back{display:inline-flex;align-items:center;min-height:44px;margin-inline-start:-6px;padding:0 6px;color:#fff;text-decoration:none;font-size:16px;opacity:.92}
@@ -110,6 +105,14 @@ label{display:block;font-weight:500;margin:12px 0 4px}
 .tab svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .tab[aria-current=page]{color:var(--ink);font-weight:700}
 .tab[aria-current=page] svg .f{fill:currentColor}
+/* 탭 첫 화면의 고정 버튼 줄: 탭 바로 위, 두 탭 같은 자리 */
+.actbar{position:fixed;left:0;right:0;bottom:calc(62px + max(8px,env(safe-area-inset-bottom)));z-index:5;display:flex;gap:8px;max-width:720px;margin:0 auto;padding:8px max(4vw,14px)}
+.actbar[hidden]{display:none}
+.actbar .btn{flex:1;min-height:48px;gap:6px;box-shadow:0 4px 14px rgb(0 0 0/.12);font-weight:700}
+.actbar .btn:not(.pri){background:var(--card)}
+.actbar svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+body.acting .wrap{padding-bottom:calc(160px + env(safe-area-inset-bottom))}
+body.acting .panel{bottom:calc(136px + env(safe-area-inset-bottom))}
 /* 알림 */
 .panel{position:fixed;left:16px;right:16px;bottom:calc(76px + env(safe-area-inset-bottom));z-index:6;max-width:480px;margin:0 auto;background:var(--ink);color:var(--bg);padding:12px 16px;border-radius:14px;text-align:center;font-size:14px;opacity:0;transform:translateY(8px);pointer-events:none;transition:opacity .2s,transform .2s}
 .panel.on{opacity:1;transform:none}
