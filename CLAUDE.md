@@ -14,6 +14,7 @@
 - `recipes.js` — 기본 레시피 `DEF`. 레시피 `id`는 바꾸지 않는다
 - `app.js` — 앱 정보 `APP`, 데이터 정리·이전(`migrate`/`clean`), 화면 렌더링, 해시 라우팅
 - `sw.js` — 오프라인 캐시(설치 때 `CORE` 파일을 한 묶음으로 저장, 이후 캐시 우선). 파일을 추가하면 `CORE`에도 넣는다
+  - 업데이트: 앱을 열 때·홈 화면에서 돌아올 때(`visibilitychange`) `reg.update()`. 새 버전이 활성화되면(`controllerchange`) 자동 새로고침(입력 중이면 알림만). 가게별 소스바 탭 맨 아래 `업데이트 확인` 버튼. localhost에서도 등록돼서 로컬 시험 가능
 - `manifest.json`, `icon-180/192/512.png` — 홈 화면 앱 설정과 아이콘
 - `README.md` — 공개 저장소 첫 화면용 소개
 

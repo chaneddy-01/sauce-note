@@ -4,7 +4,7 @@
 const TASTES=["전체","고소","매콤","새콤","담백","내 소스"];
 /* 앱 정보. 배포할 때 VERSION을 올리고 sw.js의 VERSION도 같이 올린다.
    SCHEMA는 저장 데이터 모양이 바뀔 때만 올리고 migrate()에 변환을 추가한다. */
-const APP={id:"sauce-note",name:"소스노트",version:"1.3.2",schema:3};
+const APP={id:"sauce-note",name:"소스노트",version:"1.3.3",schema:3};
 const KEY="sauce-note-v1",MAXR=8,MAXN=12; // KEY는 바꾸면 기존 사용자 데이터가 사라지므로 고정
 let sel=null; // 가게 편집에서 고른 소스통 {zi,r,i}
 let data={custom:[],stores:[],cur:null,extra:[],rename:{}};
@@ -155,7 +155,7 @@ function stores(){
    <div class="d">${x.zones.length?`구역 ${x.zones.length}개 · 재료 ${filled(x)}개 배치`:"아직 소스바를 그리지 않았어요"}</div></a>`).join("")||'<p class="empty">등록된 가게가 없어요.<br>아래 <b>+ 가게 추가</b>를 눌러 보세요.</p>'}</div>
   <div class="sec"><h3>백업</h3><p class="small" style="margin-top:0">폰을 바꾸거나 앱을 지우기 전에 백업 파일을 저장해 두세요. 내 소스와 가게 소스바가 모두 들어 있어요.</p>
   <div class="row"><button class="btn" id="exp">백업 파일 저장</button><label class="btn" style="margin:0">백업 불러오기<input type="file" id="imp" accept=".json,application/json" hidden></label></div></div>
-  <p class="small" style="text-align:center;margin-top:18px">${APP.name} v${APP.version} · 입력한 내용은 이 기기에만 저장되고 어디로도 보내지 않아요.</p>`;
+  <p class="small" style="text-align:center;margin-top:18px">${APP.name} <b>v${APP.version}</b> · <button class="linkbtn" data-upd>업데이트 확인</button><br>입력한 내용은 이 기기에만 저장되고 어디로도 보내지 않아요.</p>`;
   $("exp").onclick=()=>{const b=new Blob([JSON.stringify({app:APP.id,appVersion:APP.version,savedAt:new Date().toISOString(),...data},null,1)],{type:"application/json"});const a=document.createElement("a");
     a.href=URL.createObjectURL(b);a.download="sauce-note-backup.json";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000)};
   $("imp").onchange=async e=>{const f=e.target.files[0];if(!f)return;
@@ -323,6 +323,7 @@ app.addEventListener("click",e=>{const t=e.target.closest("button,input");if(!t)
     app.querySelectorAll(`[data-i="${d.ck}"]`).forEach(x=>x.classList.toggle("done",t.checked));return}
   if(d.st){data.cur=d.st;save();detail(app.dataset.sid);return}
   if(d.del){if(d.sure){data.custom=data.custom.filter(x=>x.id!==d.del);save();location.hash=""}else{d.sure=1;t.textContent="한 번 더 누르면 삭제"}return}
+  if(d.upd!==undefined)return checkUpdate();
   if(d.ren!==undefined){editing=norm(d.ren);sauces();const r=$("ren");r.focus();r.select();return}
   if(d.rensave!==undefined)return renameSauce(d.rensave,$("ren").value);
   if(d.rencancel!==undefined){editing=null;return sauces()}
@@ -347,10 +348,23 @@ app.addEventListener("keydown",e=>{
 window.addEventListener("hashchange",route);
 route();
 
-/* 오프라인 캐시. 새 버전이 설치되면 다음에 열 때 적용된다 */
-if("serviceWorker" in navigator&&location.protocol==="https:"){
-  const had=!!navigator.serviceWorker.controller;
-  navigator.serviceWorker.register("sw.js").catch(()=>{});
-  navigator.serviceWorker.addEventListener("controllerchange",()=>{if(had)say("새 버전을 받았어요. 앱을 다시 열면 적용돼요")});
+/* 오프라인 캐시와 업데이트.
+   - 앱을 열 때와 홈 화면에서 다시 돌아올 때마다 새 버전이 있는지 확인한다(아이폰은 다시 돌아오면 '열기'가 아니라 '이어서 보기'라서 따로 확인해야 함)
+   - 새 버전이 깔리면 바로 새로고침해서 적용한다. 다만 입력 중(내 소스 추가, 창이 열림)이면 알림만 띄운다 */
+let swReg=null;
+if("serviceWorker" in navigator&&(location.protocol==="https:"||location.hostname==="localhost")){
+  const had=!!navigator.serviceWorker.controller;let reloading=false;
+  navigator.serviceWorker.register("sw.js").then(r=>{swReg=r}).catch(()=>{});
+  navigator.serviceWorker.addEventListener("controllerchange",()=>{
+    if(!had||reloading)return;
+    if(dlg.open||location.hash==="#new")return say("새 버전을 받았어요. 앱을 다시 열면 적용돼요");
+    reloading=true;location.reload()});
+  document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")swReg?.update().catch(()=>{})});
+}
+function checkUpdate(){
+  if(!swReg)return say("홈 화면 앱에서만 확인할 수 있어요");
+  say("새 버전을 확인하는 중…");
+  swReg.update().then(()=>say(swReg.installing||swReg.waiting?"새 버전을 받는 중이에요. 곧 새로고침돼요":`최신 버전이에요 (v${APP.version})`))
+    .catch(()=>say("인터넷 연결을 확인해 주세요"));
 }
 }
