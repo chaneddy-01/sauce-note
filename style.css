@@ -16,6 +16,11 @@ h1,h2{font-family:"Black Han Sans","Noto Sans KR",sans-serif;font-weight:400;lin
 .top{background:var(--red);color:#fff;padding:calc(20px + env(safe-area-inset-top)) max(5vw,16px,env(safe-area-inset-right)) 22px max(5vw,16px,env(safe-area-inset-left));display:flex;align-items:center;gap:14px}
 .top h1{font-size:36px}.top p{margin:4px 0 0;opacity:.88;font-size:14px}
 .top svg{flex:none;width:84px;height:64px;margin-inline-start:auto}
+.hrow{display:flex;align-items:center;gap:10px}
+.hrow h1{flex:none}
+.hbtn{display:inline-flex;align-items:center;gap:5px;flex:none;min-height:34px;padding:0 11px;border-radius:99px;border:1px solid rgb(255 255 255/.45);background:rgb(255 255 255/.16);color:#fff;text-decoration:none;font-size:13px;font-weight:500;white-space:nowrap}
+.top .hbtn svg{flex:none;width:14px;height:14px;margin:0;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+.hbtn:focus-visible{outline:3px solid var(--yel);outline-offset:2px}
 .top.sub{display:block;padding-top:calc(8px + env(safe-area-inset-top));padding-bottom:18px}
 .top.sub h1{font-size:28px}
 .back{display:inline-flex;align-items:center;min-height:44px;margin-inline-start:-6px;padding:0 6px;color:#fff;text-decoration:none;font-size:16px;opacity:.92}
@@ -86,6 +91,13 @@ input,textarea,select{width:100%;min-height:44px;font-size:16px;padding:10px 12p
 body.tooling .wrap{padding-bottom:calc(230px + env(safe-area-inset-bottom))}
 body.tooling .panel{top:calc(12px + env(safe-area-inset-top));bottom:auto}
 label{display:block;font-weight:500;margin:12px 0 4px}
+/* 소스 설정 목록 */
+.srow{display:flex;align-items:center;gap:6px;padding:9px 0;border-top:1px solid var(--line)}
+.sec h3+.srow{border-top:0}
+.srow .sn{flex:1;display:flex;flex-direction:column}
+.srow .sn b{font-weight:500}
+.srow input{flex:1;min-height:40px;padding:6px 10px}
+.srow .btn{flex:none}
 /* 아래 탭 */
 .tabbar{position:fixed;left:0;right:0;bottom:0;z-index:5;display:flex;justify-content:center;gap:4px;padding:6px max(12px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));background:var(--bar);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);border-top:.5px solid var(--line)}
 .tab{flex:1;max-width:200px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:50px;color:var(--mut);text-decoration:none;font-size:11px;font-weight:500;letter-spacing:-.01em;border-radius:12px}
