@@ -2,12 +2,13 @@
 "use strict";
 {
 const TASTES=["전체","고소","매콤","새콤","담백","내 소스"];
+const FILTERS=["전체","즐겨찾기",...TASTES.slice(1)]; // 레시피 목록 분류 칩
 /* 앱 정보. 배포할 때 VERSION을 올리고 sw.js의 VERSION도 같이 올린다.
    SCHEMA는 저장 데이터 모양이 바뀔 때만 올리고 migrate()에 변환을 추가한다. */
-const APP={id:"sauce-note",name:"소스노트",version:"1.3.8",schema:3};
+const APP={id:"sauce-note",name:"소스노트",version:"1.3.9",schema:4};
 const KEY="sauce-note-v1",MAXR=8,MAXN=12; // KEY는 바꾸면 기존 사용자 데이터가 사라지므로 고정
 let sel=null; // 가게 편집에서 고른 소스통 {zi,r,i}
-let data={custom:[],stores:[],cur:null,extra:[],rename:{}};
+let data={custom:[],stores:[],cur:null,extra:[],rename:{},fav:[]};
 let editing=null; // 소스 설정에서 이름을 고치는 중인 소스
 let filter="전체",q="",checks={};
 const $=id=>document.getElementById(id);
@@ -38,11 +39,13 @@ function cleanSauce(s){if(!isObj(s)||!Array.isArray(s.items))return null;
     items:s.items.filter(Array.isArray).map(i=>[String(i[0]??""),String(i[1]??"")]).filter(i=>i[0])}}
 /* 예전 모양의 데이터를 지금 모양으로.
    schema 1(v1.0): 가게에 zones 없음 → cleanStore가 빈 배열로 채움
-   schema 2(v1.2): extra(내가 추가한 소스), rename(바꾼 소스 이름) 없음 → clean이 빈 값으로 채움 */
+   schema 2(v1.2): extra(내가 추가한 소스), rename(바꾼 소스 이름) 없음 → clean이 빈 값으로 채움
+   schema 3(v1.3): fav(즐겨찾기한 레시피 id) 없음 → clean이 빈 배열로 채움 */
 function migrate(d){if(!isObj(d))return{};const v=+d.schema||1;if(v>APP.schema)throw new Error("newer");return d}
 function clean(d){d=migrate(d);return{schema:APP.schema,custom:Array.isArray(d.custom)?d.custom.map(cleanSauce).filter(Boolean):[],stores:Array.isArray(d.stores)?d.stores.map(cleanStore).filter(Boolean):[],cur:d.cur??null,
   extra:Array.isArray(d.extra)?[...new Map(d.extra.filter(v=>typeof v==="string"&&norm(v)).map(v=>[norm(v),v.slice(0,30)])).values()]:[],
-  rename:isObj(d.rename)?Object.fromEntries(Object.entries(d.rename).filter(([k,v])=>typeof v==="string"&&norm(v)).map(([k,v])=>[norm(k),v.slice(0,30)])):{}}}
+  rename:isObj(d.rename)?Object.fromEntries(Object.entries(d.rename).filter(([k,v])=>typeof v==="string"&&norm(v)).map(([k,v])=>[norm(k),v.slice(0,30)])):{},
+  fav:Array.isArray(d.fav)?[...new Set(d.fav.filter(v=>typeof v==="string"&&v).map(v=>v.slice(0,60)))]:[]}}
 let readOnly=false; // 더 새 버전 앱이 저장한 데이터면 덮어쓰지 않음
 try{const s=localStorage.getItem(KEY);if(s)data=clean(JSON.parse(s))}catch(e){if(e.message==="newer")readOnly=true}
 function say(t){toast.textContent=t;toast.classList.add("on");clearTimeout(say.t);say.t=setTimeout(()=>toast.classList.remove("on"),1800)}
@@ -83,11 +86,12 @@ function hintHTML(){
 /* ── 레시피 탭 ── */
 function home(){
   head({title:"소스노트",sub:"훠궈집 소스바에서 꺼내 보는 내 소스 레시피"});
-  const list=all().filter(s=>(filter==="전체"||(filter==="내 소스"?s.custom:s.taste.includes(filter)))&&(!q||(s.name+s.items.map(i=>i[0]).join(" ")).includes(q)));
+  const fav=new Set(data.fav);
+  const list=all().filter(s=>(filter==="전체"||(filter==="즐겨찾기"?fav.has(s.id):filter==="내 소스"?s.custom:s.taste.includes(filter)))&&(!q||(s.name+s.items.map(i=>i[0]).join(" ")).includes(q)));
   app.innerHTML=`${hintHTML()}<input id="q" type="search" placeholder="소스 이름이나 재료로 찾기 (예: 고수)" value="${esc(q)}" aria-label="검색">
-  <div class="chips">${TASTES.map(t=>`<button class="chip" data-f="${t}" aria-pressed="${t===filter}">${t}</button>`).join("")}</div>
-  <div class="list">${list.map(s=>`<a class="card" href="#s-${enc(s.id)}"><div class="row"><b>${esc(s.name)}</b><span class="hot">${hot(s.hot)}</span></div>
-   <div class="d">${esc(s.desc||s.items.map(i=>i[0]).join(", "))}</div><div class="row" style="margin-top:6px">${tags(s)}</div></a>`).join("")||'<p class="empty">찾는 소스가 없어요.</p>'}</div>
+  <div class="chips">${FILTERS.map(t=>`<button class="chip" data-f="${t}" aria-pressed="${t===filter}">${t}</button>`).join("")}</div>
+  <div class="list">${list.map(s=>`<div class="fc"><button class="star" data-fav="${esc(s.id)}" aria-pressed="${fav.has(s.id)}" aria-label="${esc(s.name)} 즐겨찾기">${fav.has(s.id)?"★":"☆"}</button><a class="card" href="#s-${enc(s.id)}"><div class="row"><b>${esc(s.name)}</b><span class="hot">${hot(s.hot)}</span></div>
+   <div class="d">${esc(s.desc||s.items.map(i=>i[0]).join(", "))}</div><div class="row" style="margin-top:6px">${tags(s)}</div></a></div>`).join("")||(filter==="즐겨찾기"&&!q?'<p class="empty">아직 즐겨찾기한 소스가 없어요.<br>소스 이름 왼쪽 ☆을 눌러 보세요.</p>':'<p class="empty">찾는 소스가 없어요.</p>')}</div>
   <p class="small" style="margin-top:18px">기본 레시피는 널리 알려진 조합이에요. 양은 매장 소스 스푼 기준이니 맛보며 조절하세요. 입력한 내용은 이 폰에 저장돼요.</p>`;
   const qi=$("q");qi.oninput=()=>{q=qi.value.trim();const p=qi.selectionStart;home();const n=$("q");n.focus();n.setSelectionRange(p,p)};
 }
@@ -332,10 +336,12 @@ function route(){let h=location.hash.slice(1);try{h=decodeURIComponent(h)}catch(
 
 app.addEventListener("click",e=>{const t=e.target.closest("button,input");if(!t)return;const d=t.dataset;
   if(d.f){filter=d.f;home();return}
+  if(d.fav){const on=!data.fav.includes(d.fav);data.fav=on?[...data.fav,d.fav]:data.fav.filter(x=>x!==d.fav);save();
+    if(filter==="즐겨찾기"){const y=scroller.scrollTop;home();scroller.scrollTop=y}else{t.setAttribute("aria-pressed",on);t.textContent=on?"★":"☆"}return}
   if(d.ck!==undefined){const id=app.dataset.sid;(checks[id]||(checks[id]={}))[d.ck]=t.checked;t.closest(".ing").classList.toggle("done",t.checked);
     app.querySelectorAll(`[data-i="${d.ck}"]`).forEach(x=>x.classList.toggle("done",t.checked));return}
   if(d.st){data.cur=d.st;save();detail(app.dataset.sid);return}
-  if(d.del){if(d.sure){data.custom=data.custom.filter(x=>x.id!==d.del);save();location.hash=""}else{d.sure=1;t.textContent="한 번 더 누르면 삭제"}return}
+  if(d.del){if(d.sure){data.custom=data.custom.filter(x=>x.id!==d.del);data.fav=data.fav.filter(x=>x!==d.del);save();location.hash=""}else{d.sure=1;t.textContent="한 번 더 누르면 삭제"}return}
   if(d.upd!==undefined)return checkUpdate();
   if(d.hintx!==undefined){try{localStorage.setItem(HINT_KEY,"1")}catch(e){}$("hint")?.remove();return}
   if(d.ren!==undefined){editing=norm(d.ren);sauces();const r=$("ren");r.focus();r.select();return}
