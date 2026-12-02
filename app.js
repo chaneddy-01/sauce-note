@@ -4,7 +4,7 @@
 const TASTES=["전체","고소","매콤","새콤","담백","내 소스"];
 /* 앱 정보. 배포할 때 VERSION을 올리고 sw.js의 VERSION도 같이 올린다.
    SCHEMA는 저장 데이터 모양이 바뀔 때만 올리고 migrate()에 변환을 추가한다. */
-const APP={id:"sauce-note",name:"소스노트",version:"1.3.6",schema:3};
+const APP={id:"sauce-note",name:"소스노트",version:"1.3.7",schema:3};
 const KEY="sauce-note-v1",MAXR=8,MAXN=12; // KEY는 바꾸면 기존 사용자 데이터가 사라지므로 고정
 let sel=null; // 가게 편집에서 고른 소스통 {zi,r,i}
 let data={custom:[],stores:[],cur:null,extra:[],rename:{}};
@@ -12,6 +12,10 @@ let editing=null; // 소스 설정에서 이름을 고치는 중인 소스
 let filter="전체",q="",checks={};
 const $=id=>document.getElementById(id);
 const app=$("app"),top=$("top"),toast=$("toast"),dlg=$("pick"),act=$("act"),scroller=$("scroll");
+// 아이폰 홈 화면 앱(상태 막대 투명)에서는 100dvh가 상태 막대 높이만큼 짧게 잡혀 아래 탭이 떠 보인다.
+// 홈 화면 앱은 화면 전체를 쓰므로 화면 높이(screen)로 맞춘다.
+const fitFrame=()=>{const iph=/iPhone|iPod/.test(navigator.userAgent),solo=navigator.standalone||matchMedia("(display-mode: standalone)").matches;if(!iph||!solo)return;const land=matchMedia("(orientation: landscape)").matches,a=screen.width,b=screen.height;document.body.style.height=(land?Math.min(a,b):Math.max(a,b))+"px"};
+fitFrame();addEventListener("resize",fitFrame);addEventListener("orientationchange",()=>setTimeout(fitFrame,300));
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const enc=s=>esc(encodeURIComponent(s));
 const norm=s=>String(s??"").replace(/\s+/g,"");
