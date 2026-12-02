@@ -5,12 +5,12 @@ const TASTES=["전체","고소","매콤","새콤","담백","내 소스"];
 const FILTERS=["전체","즐겨찾기",...TASTES.slice(1)]; // 레시피 목록 분류 칩
 /* 앱 정보. 배포할 때 VERSION을 올리고 sw.js의 VERSION도 같이 올린다.
    SCHEMA는 저장 데이터 모양이 바뀔 때만 올리고 migrate()에 변환을 추가한다. */
-const APP={id:"sauce-note",name:"소스노트",version:"1.4.0",schema:5};
+const APP={id:"sauce-note",name:"소스노트",version:"1.4.1",schema:5};
 const KEY="sauce-note-v1",MAXR=8,MAXN=12; // KEY는 바꾸면 기존 사용자 데이터가 사라지므로 고정
 let sel=null; // 가게 편집에서 고른 소스통 {zi,r,i}
 let data={custom:[],stores:[],cur:null,extra:[],rename:{},fav:[],alias:{}};
 let editing=null; // 소스 설정에서 이름을 고치는 중인 소스
-let filter="전체",q="",checks={};
+let filter="전체",q="",sq="",checks={}; // sq: 소스 상세의 가게 검색어
 const $=id=>document.getElementById(id);
 const app=$("app"),top=$("top"),toast=$("toast"),dlg=$("pick"),act=$("act"),scroller=$("scroll");
 // 아이폰 홈 화면 앱(상태 막대 투명)에서는 100dvh가 상태 막대 높이만큼 짧게 잡혀 아래 탭이 떠 보인다.
@@ -121,11 +121,25 @@ function mapOf(st,s,ck){
 function detail(id){
   const s=all().find(x=>x.id===id);if(!s){location.hash="";return}
   head({back:["레시피","#"],title:s.name});
-  const st=store(),ck=checks[id]||(checks[id]={});
+  const ck=checks[id]||(checks[id]={});
+  app.innerHTML=`<div class="row">${tags(s)}<span class="hot">${hot(s.hot)}</span></div>
+  ${s.desc?`<p style="margin:8px 0 0;color:var(--mut)">${esc(s.desc)}</p>`:""}
+  <div class="sec"><h3>레시피 · 담으면서 체크</h3>${s.items.map((it,i)=>`<label class="ing${ck[i]?" done":""}"><input type="checkbox" data-ck="${i}"${ck[i]?" checked":""}><span class="n">${esc(it[0])}</span><span class="a">${esc(it[1])}</span></label>`).join("")}
+  ${s.tip?`<div class="tip">${esc(s.tip)}</div>`:""}${s.src?`<p class="small" style="margin:8px 0 0">출처: ${esc(s.src)}</p>`:""}</div>
+  <div class="sec"><h3>가게별 소스 위치</h3>${data.stores.length>1?`<input id="sq" type="search" placeholder="가게 이름으로 찾기" value="${esc(sq)}" autocomplete="off" aria-label="가게 찾기" style="margin:2px 0 10px">`:""}<div id="where">${whereHTML(s,ck)}</div></div>
+  ${s.custom?`<div class="nav" style="margin-top:18px"><button class="btn warn" data-del="${esc(s.id)}">이 소스 삭제</button></div>`:""}`;
+  app.dataset.sid=id;
+  const si=$("sq");if(si)si.oninput=()=>{sq=si.value.trim();$("where").innerHTML=whereHTML(s,ck)};
+}
+/* 소스 상세 아래 가게 소스바. 가게 검색어(sq)에 맞는 가게만 칩으로 보이고, 고른 가게가 검색에서 빠지면 첫 번째 가게를 보여 준다 */
+function whereHTML(s,ck){
+  const k=norm(sq).toLowerCase(),shown=data.stores.filter(x=>!k||norm(x.name).toLowerCase().includes(k));
+  let st=store();if(st&&!shown.includes(st))st=shown[0]||null;
   let where;
-  if(!st)where=`<p class="empty" style="padding:12px 0">아직 등록한 가게가 없어요.<br><a class="btn pri" href="#stores" style="margin-top:10px">가게 추가하기</a></p>`;
+  if(!data.stores.length)where=`<p class="empty" style="padding:12px 0">아직 등록한 가게가 없어요.<br><a class="btn pri" href="#stores" style="margin-top:10px">가게 추가하기</a></p>`;
+  else if(!st)where=`<p class="empty" style="padding:12px 0">“${esc(sq)}”(이)라는 가게가 없어요.</p>`;
   else{
-    const chips=data.stores.length>1?`<div class="chips" style="margin-bottom:4px">${data.stores.map(x=>`<button class="chip" data-st="${esc(x.id)}" aria-pressed="${x.id===st.id}">${esc(x.name)}</button>`).join("")}</div>`:`<p style="margin:0;font-weight:700">${esc(st.name)}</p>`;
+    const chips=data.stores.length>1?`<div class="chips" style="margin-bottom:4px">${shown.map(x=>`<button class="chip" data-st="${esc(x.id)}" aria-pressed="${x.id===st.id}">${esc(x.name)}</button>`).join("")}</div>`:`<p style="margin:0;font-weight:700">${esc(st.name)}</p>`;
     if(!st.zones.length)where=chips+`<p class="empty" style="padding:12px 0">이 가게 소스바를 아직 그리지 않았어요.<br><a class="btn pri" href="#st-${enc(st.id)}" style="margin-top:10px">소스바 그리기</a></p>`;
     else{
       const miss=s.items.map((it,i)=>spots(st,it[0]).length?"":esc(it[0])).filter(Boolean);
@@ -133,14 +147,7 @@ function detail(id){
       +`<a class="btn sm" href="#st-${enc(st.id)}" style="margin-top:12px">이 가게 소스바 고치기</a>`;
     }
   }
-  app.innerHTML=`<div class="row">${tags(s)}<span class="hot">${hot(s.hot)}</span></div>
-  ${s.desc?`<p style="margin:8px 0 0;color:var(--mut)">${esc(s.desc)}</p>`:""}
-  <div class="sec"><h3>레시피 · 담으면서 체크</h3>${s.items.map((it,i)=>`<label class="ing${ck[i]?" done":""}"><input type="checkbox" data-ck="${i}"${ck[i]?" checked":""}><span class="n">${esc(it[0])}</span><span class="a">${esc(it[1])}</span></label>`).join("")}
-  ${s.tip?`<div class="tip">${esc(s.tip)}</div>`:""}${s.src?`<p class="small" style="margin:8px 0 0">출처: ${esc(s.src)}</p>`:""}</div>
-  <div class="sec"><h3>가게별 소스 위치</h3>${where}</div>
-  ${s.custom?`<div class="nav" style="margin-top:18px"><button class="btn warn" data-del="${esc(s.id)}">이 소스 삭제</button></div>`:""}`;
-  app.dataset.sid=id;
-}
+  return where}
 
 const AMTS=["살짝","조금","반 스푼","1스푼","1.5스푼","2스푼","3스푼","취향껏","많이"];
 let draft=[]; // 내 소스 추가 화면에서 고른 재료 [[이름, 양]]
