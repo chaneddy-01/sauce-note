@@ -5,7 +5,7 @@ const TASTES=["전체","고소","매콤","새콤","담백","내 소스"];
 const FILTERS=["전체","즐겨찾기",...TASTES.slice(1)]; // 레시피 목록 분류 칩
 /* 앱 정보. 배포할 때 VERSION을 올리고 sw.js의 VERSION도 같이 올린다.
    SCHEMA는 저장 데이터 모양이 바뀔 때만 올리고 migrate()에 변환을 추가한다. */
-const APP={id:"sauce-note",name:"소스노트",version:"1.3.9",schema:4};
+const APP={id:"sauce-note",name:"소스노트",version:"1.3.10",schema:4};
 const KEY="sauce-note-v1",MAXR=8,MAXN=12; // KEY는 바꾸면 기존 사용자 데이터가 사라지므로 고정
 let sel=null; // 가게 편집에서 고른 소스통 {zi,r,i}
 let data={custom:[],stores:[],cur:null,extra:[],rename:{},fav:[]};
@@ -87,7 +87,7 @@ function hintHTML(){
 function home(){
   head({title:"소스노트",sub:"훠궈집 소스바에서 꺼내 보는 내 소스 레시피"});
   const fav=new Set(data.fav);
-  const list=all().filter(s=>(filter==="전체"||(filter==="즐겨찾기"?fav.has(s.id):filter==="내 소스"?s.custom:s.taste.includes(filter)))&&(!q||(s.name+s.items.map(i=>i[0]).join(" ")).includes(q)));
+  const list=all().filter(s=>(filter==="전체"||(filter==="즐겨찾기"?fav.has(s.id):filter==="내 소스"?s.custom:s.taste.includes(filter)))&&(!q||(s.name+s.items.map(i=>i[0]).join(" ")).includes(q))).sort((x,y)=>x.name.localeCompare(y.name,"ko"));
   app.innerHTML=`${hintHTML()}<input id="q" type="search" placeholder="소스 이름이나 재료로 찾기 (예: 고수)" value="${esc(q)}" aria-label="검색">
   <div class="chips">${FILTERS.map(t=>`<button class="chip" data-f="${t}" aria-pressed="${t===filter}">${t}</button>`).join("")}</div>
   <div class="list">${list.map(s=>`<div class="fc"><button class="star" data-fav="${esc(s.id)}" aria-pressed="${fav.has(s.id)}" aria-label="${esc(s.name)} 즐겨찾기">${fav.has(s.id)?"★":"☆"}</button><a class="card" href="#s-${enc(s.id)}"><div class="row"><b>${esc(s.name)}</b><span class="hot">${hot(s.hot)}</span></div>
