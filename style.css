@@ -91,6 +91,12 @@ input,textarea,select{width:100%;min-height:44px;font-size:16px;padding:10px 12p
 body.tooling .wrap{padding-bottom:calc(230px + env(safe-area-inset-bottom))}
 body.tooling .panel{top:calc(12px + env(safe-area-inset-top));bottom:auto}
 label{display:block;font-weight:500;margin:12px 0 4px}
+/* 내 소스 추가: 재료 줄 */
+.irow{display:flex;align-items:center;gap:6px;padding:6px 0;border-top:1px solid var(--line)}
+.irow:first-child{border-top:0}
+.ipick{flex:1;min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:12px;background:var(--bg);text-align:start;font-weight:500;cursor:pointer}
+.irow input{flex:0 0 36%;min-height:44px;padding:8px 10px}
+.irow .btn{flex:none;min-height:44px}
 /* 소스 설정 목록 */
 .srow{display:flex;align-items:center;gap:6px;padding:9px 0;border-top:1px solid var(--line)}
 .sec h3+.srow{border-top:0}
