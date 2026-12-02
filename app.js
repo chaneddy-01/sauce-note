@@ -4,7 +4,7 @@
 const TASTES=["전체","고소","매콤","새콤","담백","내 소스"];
 /* 앱 정보. 배포할 때 VERSION을 올리고 sw.js의 VERSION도 같이 올린다.
    SCHEMA는 저장 데이터 모양이 바뀔 때만 올리고 migrate()에 변환을 추가한다. */
-const APP={id:"sauce-note",name:"소스노트",version:"1.2.0",schema:2};
+const APP={id:"sauce-note",name:"소스노트",version:"1.2.1",schema:2};
 const KEY="sauce-note-v1",MAXR=8,MAXN=12; // KEY는 바꾸면 기존 사용자 데이터가 사라지므로 고정
 let sel=null; // 가게 편집에서 고른 소스통 {zi,r,i}
 let data={custom:[],stores:[],cur:null};
@@ -77,7 +77,7 @@ function mapOf(st,s,ck){
     if(!v)return`<div class="dot gap"></div>`;
     const i=idx.get(norm(v));
     if(i===undefined)return`<div class="dot"><span>${esc(v)}</span></div>`;
-    return`<div class="dot hit${ck[i]?" done":""}" data-i="${i}"><i>${i+1}</i><span>${esc(v)}</span></div>`}).join("")}</div>`).join("")}</div></div></div>`).join("");
+    return`<div class="dot hit${ck[i]?" done":""}" data-i="${i}"><i>${esc(s.items[i][1])}</i><span>${esc(v)}</span></div>`}).join("")}</div>`).join("")}</div></div></div>`).join("");
 }
 
 function detail(id){
@@ -90,14 +90,14 @@ function detail(id){
     const chips=data.stores.length>1?`<div class="chips" style="margin-bottom:4px">${data.stores.map(x=>`<button class="chip" data-st="${esc(x.id)}" aria-pressed="${x.id===st.id}">${esc(x.name)}</button>`).join("")}</div>`:`<p style="margin:0;font-weight:700">${esc(st.name)}</p>`;
     if(!st.zones.length)where=chips+`<p class="empty" style="padding:12px 0">이 가게 소스바를 아직 그리지 않았어요.<br><a class="btn pri" href="#st-${enc(st.id)}" style="margin-top:10px">소스바 그리기</a></p>`;
     else{
-      const miss=s.items.map((it,i)=>spots(st,it[0]).length?"":`${i+1} ${esc(it[0])}`).filter(Boolean);
+      const miss=s.items.map((it,i)=>spots(st,it[0]).length?"":esc(it[0])).filter(Boolean);
       where=chips+mapOf(st,s,ck)+(miss.length?`<p class="small" style="margin:10px 0 0">이 가게 소스바에 없는 재료: ${miss.join(", ")}</p>`:"")
       +`<a class="btn sm" href="#st-${enc(st.id)}" style="margin-top:12px">이 가게 소스바 고치기</a>`;
     }
   }
   app.innerHTML=`<div class="row">${tags(s)}<span class="hot">${hot(s.hot)}</span></div>
   ${s.desc?`<p style="margin:8px 0 0;color:var(--mut)">${esc(s.desc)}</p>`:""}
-  <div class="sec"><h3>레시피 · 담으면서 체크</h3>${s.items.map((it,i)=>`<label class="ing${ck[i]?" done":""}"><input type="checkbox" data-ck="${i}"${ck[i]?" checked":""}><i class="num">${i+1}</i><span class="n">${esc(it[0])}</span><span class="a">${esc(it[1])}</span></label>`).join("")}
+  <div class="sec"><h3>레시피 · 담으면서 체크</h3>${s.items.map((it,i)=>`<label class="ing${ck[i]?" done":""}"><input type="checkbox" data-ck="${i}"${ck[i]?" checked":""}><span class="n">${esc(it[0])}</span><span class="a">${esc(it[1])}</span></label>`).join("")}
   ${s.tip?`<div class="tip">${esc(s.tip)}</div>`:""}${s.src?`<p class="small" style="margin:8px 0 0">출처: ${esc(s.src)}</p>`:""}</div>
   <div class="sec"><h3>가게별 소스 위치</h3>${where}</div>
   ${s.custom?`<div class="nav" style="margin-top:18px"><button class="btn warn" data-del="${esc(s.id)}">이 소스 삭제</button></div>`:""}`;
