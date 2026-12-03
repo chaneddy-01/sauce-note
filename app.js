@@ -5,12 +5,16 @@ const TASTES=["전체","고소","매콤","새콤","담백","내 소스"];
 const FILTERS=["전체","즐겨찾기",...TASTES.slice(1)]; // 레시피 목록 분류 칩
 /* 앱 정보. 배포할 때 VERSION을 올리고 sw.js의 VERSION도 같이 올린다.
    SCHEMA는 저장 데이터 모양이 바뀔 때만 올리고 migrate()에 변환을 추가한다. */
-const APP={id:"sauce-note",name:"소스노트",version:"1.4.4",schema:5};
+const APP={id:"sauce-note",name:"소스노트",version:"1.5.0",schema:6};
+/* 남 레시피(온라인 공유)용 Supabase 프로젝트. 비어 있으면 남 레시피 탭은 '준비 중'으로 보인다.
+   key는 publishable(anon) 키라 공개 저장소에 있어도 된다. 누가 무엇을 할 수 있는지는 supabase.sql의 RLS 규칙이 정한다 */
+const CLOUD={url:"",key:""};
 const KEY="sauce-note-v1",MAXR=8,MAXN=12; // KEY는 바꾸면 기존 사용자 데이터가 사라지므로 고정
 let sel=null; // 가게 편집에서 고른 소스통 {zi,r,i}
-let data={custom:[],stores:[],cur:null,extra:[],rename:{},fav:[],alias:{}};
+let data={custom:[],stores:[],cur:null,extra:[],rename:{},fav:[],alias:{},nick:""};
 let editing=null; // 소스 설정에서 이름을 고치는 중인 소스
 let filter="전체",q="",sq="",checks={}; // sq: 소스 상세의 가게 검색어
+let ofilter="전체",oq="",redraw=null; // 남 레시피 분류·검색어, 소스 상세 다시 그리기
 const $=id=>document.getElementById(id);
 const app=$("app"),top=$("top"),toast=$("toast"),dlg=$("pick"),act=$("act"),scroller=$("scroll");
 // 아이폰 홈 화면 앱(상태 막대 투명)에서는 100dvh가 상태 막대 높이만큼 짧게 잡혀 아래 탭이 떠 보인다.
@@ -39,19 +43,21 @@ function cleanZone(z){if(!isObj(z))return null;
 function cleanStore(x){if(!isObj(x))return null;
   return{id:String(x.id||uid()),name:String(x.name||"이름 없는 가게").slice(0,40),loc:isObj(x.loc)?x.loc:{},zones:Array.isArray(x.zones)?x.zones.map(cleanZone).filter(Boolean):[]}}
 function cleanSauce(s){if(!isObj(s)||!Array.isArray(s.items))return null;
-  return{...s,id:String(s.id||"my-"+uid()),custom:true,name:String(s.name||"이름 없는 소스"),taste:Array.isArray(s.taste)?s.taste:[],hot:+s.hot||0,
+  const o={...s};for(const k of["shared","from","author"])if(typeof o[k]!=="string"||!o[k])delete o[k];
+  return{...o,id:String(s.id||"my-"+uid()),custom:true,name:String(s.name||"이름 없는 소스"),taste:Array.isArray(s.taste)?s.taste:[],hot:+s.hot||0,
     items:s.items.filter(Array.isArray).map(i=>[String(i[0]??""),String(i[1]??"")]).filter(i=>i[0])}}
 /* 예전 모양의 데이터를 지금 모양으로.
    schema 1(v1.0): 가게에 zones 없음 → cleanStore가 빈 배열로 채움
    schema 2(v1.2): extra(내가 추가한 소스), rename(바꾼 소스 이름) 없음 → clean이 빈 값으로 채움
    schema 3(v1.3): fav(즐겨찾기한 레시피 id) 없음 → clean이 빈 배열로 채움
-   schema 4(v1.3.9): alias(소스의 다른 이름) 없음 → clean이 빈 값으로 채움 */
+   schema 4(v1.3.9): alias(소스의 다른 이름) 없음 → clean이 빈 값으로 채움
+   schema 5(v1.4): nick(공유할 때 보일 이름) 없음, 내 소스에 shared(올린 id)·from(가져온 id)·author 없음 → 빈 값 */
 function migrate(d){if(!isObj(d))return{};const v=+d.schema||1;if(v>APP.schema)throw new Error("newer");return d}
 function clean(d){d=migrate(d);return{schema:APP.schema,custom:Array.isArray(d.custom)?d.custom.map(cleanSauce).filter(Boolean):[],stores:Array.isArray(d.stores)?d.stores.map(cleanStore).filter(Boolean):[],cur:d.cur??null,
   extra:Array.isArray(d.extra)?[...new Map(d.extra.filter(v=>typeof v==="string"&&norm(v)).map(v=>[norm(v),v.slice(0,30)])).values()]:[],
   rename:isObj(d.rename)?Object.fromEntries(Object.entries(d.rename).filter(([k,v])=>typeof v==="string"&&norm(v)).map(([k,v])=>[norm(k),v.slice(0,30)])):{},
   fav:Array.isArray(d.fav)?[...new Set(d.fav.filter(v=>typeof v==="string"&&v).map(v=>v.slice(0,60)))]:[],
-  alias:cleanAlias(d.alias)}}
+  alias:cleanAlias(d.alias),nick:typeof d.nick==="string"?d.nick.trim().slice(0,20):""}}
 /* alias: {소스 키(공백 뺀 이름): ["다른 이름", ...]}. 다른 이름 하나는 한 소스에만 붙는다 */
 function cleanAlias(a){const out={},seen=new Set();if(!isObj(a))return out;
   for(const[k0,v]of Object.entries(a)){const k=norm(k0);if(!k||!Array.isArray(v))continue;
@@ -64,7 +70,7 @@ function say(t){toast.textContent=t;toast.classList.add("on");clearTimeout(say.t
 function save(){if(readOnly)return say("더 새 버전에서 만든 데이터라 저장하지 않았어요. 앱을 업데이트해 주세요");try{localStorage.setItem(KEY,JSON.stringify(data))}catch(e){say("저장 공간에 쓸 수 없어요")}}
 const store=()=>data.stores.find(s=>s.id===data.cur)||data.stores[0]||null;
 const hot=n=>n?"맵기 "+"●".repeat(n)+"○".repeat(3-n):"";
-const tags=s=>(s.taste||[]).map(t=>`<span class="tag">${esc(t)}</span>`).join("")+(s.custom?'<span class="tag">내 소스</span>':"");
+const tags=s=>(s.taste||[]).map(t=>`<span class="tag">${esc(t)}</span>`).join("")+(s.custom?(s.from?`<span class="tag">${esc(s.author||"남")} 님 레시피</span>`:'<span class="tag">내 소스</span>')+(s.shared?'<span class="tag">공유 중</span>':""):"");
 
 /* 소스바 자리: 줄은 위에서부터, 소스통은 왼쪽부터. 빈 문자열은 간격용 빈 자리 */
 const spot=(z,r,i)=>`${z.name} · ${r+1}줄 ${i+1}번째`;
@@ -98,7 +104,7 @@ function hintHTML(){
 
 /* ── 레시피 탭 ── */
 function home(){
-  head({title:"소스노트",sub:"훠궈집 소스바에서 꺼내 보는 내 소스 레시피"});
+  head({title:"내 레시피",sub:"훠궈집 소스바에서 꺼내 보는 내 소스 레시피"});
   const fav=new Set(data.fav);
   const list=all().filter(s=>(filter==="전체"||(filter==="즐겨찾기"?fav.has(s.id):filter==="내 소스"?s.custom:s.taste.includes(filter)))&&(!q||(s.name+s.items.map(i=>[i[0],...aliasesOf(ak(i[0]))].join(" ")).join(" ")).includes(q))).sort((x,y)=>fav.has(y.id)-fav.has(x.id)||x.name.localeCompare(y.name,"ko"));
   app.innerHTML=`${hintHTML()}<input id="q" type="search" placeholder="소스 이름이나 재료로 찾기 (예: 고수)" value="${esc(q)}" aria-label="검색">
@@ -120,15 +126,26 @@ function mapOf(st,s,ck){
 
 function detail(id){
   const s=all().find(x=>x.id===id);if(!s){location.hash="";return}
-  head({back:["레시피","#"],title:s.name});
+  let foot="";
+  if(s.custom){
+    const share=!cloudOn()||s.from?"":s.shared?`<button class="btn" data-unshare="${esc(s.id)}">남 레시피에서 내리기</button>`:`<button class="btn pri" data-share="${esc(s.id)}">남 레시피에 공유하기</button>`;
+    foot=`<div class="nav" style="margin-top:18px">${share}<button class="btn warn" data-del="${esc(s.id)}">이 소스 삭제</button></div>`
+      +(s.shared?'<p class="small" style="margin:8px 0 0">남 레시피에 공유 중이에요. 삭제하면 남 레시피에서도 내려가요.</p>':"")
+      +(s.from?`<p class="small" style="margin:8px 0 0">${esc(s.author||"다른 사람")} 님이 남 레시피에 올린 레시피를 가져왔어요.</p>`:"");
+  }
+  detailView(s,id,["내 레시피","#"],foot);
+}
+/* 소스 상세 화면(내 레시피·남 레시피 같이 씀). key: 체크 상태를 기억할 이름, foot: 아래 버튼 */
+function detailView(s,id,back,foot){
+  head({back,title:s.name});
   const ck=checks[id]||(checks[id]={});
   app.innerHTML=`<div class="row">${tags(s)}<span class="hot">${hot(s.hot)}</span></div>
   ${s.desc?`<p style="margin:8px 0 0;color:var(--mut)">${esc(s.desc)}</p>`:""}
   <div class="sec"><h3>레시피 · 담으면서 체크</h3>${s.items.map((it,i)=>`<label class="ing${ck[i]?" done":""}"><input type="checkbox" data-ck="${i}"${ck[i]?" checked":""}><span class="n">${esc(it[0])}</span><span class="a">${esc(it[1])}</span></label>`).join("")}
   ${s.tip?`<div class="tip">${esc(s.tip)}</div>`:""}${s.src?`<p class="small" style="margin:8px 0 0">출처: ${esc(s.src)}</p>`:""}</div>
   <div class="sec"><h3>가게별 소스 위치</h3>${data.stores.length>1?`<input id="sq" type="search" placeholder="가게 이름으로 찾기" value="${esc(sq)}" autocomplete="off" aria-label="가게 찾기" style="margin:2px 0 10px">`:""}<div id="where">${whereHTML(s,ck)}</div></div>
-  ${s.custom?`<div class="nav" style="margin-top:18px"><button class="btn warn" data-del="${esc(s.id)}">이 소스 삭제</button></div>`:""}`;
-  app.dataset.sid=id;
+  ${foot}`;
+  app.dataset.sid=id;redraw=()=>detailView(s,id,back,foot);
   const si=$("sq");if(si)si.oninput=()=>{sq=si.value.trim();$("where").innerHTML=whereHTML(s,ck)};
 }
 /* 소스 상세 아래 가게 소스바. 가게 검색어(sq)에 맞는 가게만 칩으로 보이고, 고른 가게가 검색에서 빠지면 첫 번째 가게를 보여 준다 */
@@ -152,7 +169,7 @@ function whereHTML(s,ck){
 const AMTS=["살짝","조금","반 스푼","1스푼","1.5스푼","2스푼","3스푼","취향껏","많이"];
 let draft=[]; // 내 소스 추가 화면에서 고른 재료 [[이름, 양]]
 function newSauce(){
-  head({back:["레시피","#"],title:"내 소스 추가"});
+  head({back:["내 레시피","#"],title:"내 소스 추가"});
   draft=[];
   app.innerHTML=`<form id="ns"><label for="nn" style="margin-top:0">소스 이름</label><input id="nn" required placeholder="예: 나만의 마늘폭탄">
   <label for="nd">한 줄 설명</label><input id="nd" placeholder="예: 소고기에 찍어 먹기">
@@ -192,7 +209,7 @@ function stores(){
    <div class="d">${x.zones.length?`구역 ${x.zones.length}개 · 재료 ${filled(x)}개 배치`:"아직 소스바를 그리지 않았어요"}</div></a>`).join("")||'<p class="empty">등록된 가게가 없어요.<br>아래 <b>+ 가게 추가</b>를 눌러 보세요.</p>'}</div>
   <div class="sec"><h3>백업</h3><p class="small" style="margin-top:0">폰을 바꾸거나 앱을 지우기 전에 백업 파일을 저장해 두세요. 내 소스와 가게 소스바가 모두 들어 있어요.</p>
   <div class="row"><button class="btn" id="exp">백업 파일 저장</button><label class="btn" style="margin:0">백업 불러오기<input type="file" id="imp" accept=".json,application/json" hidden></label></div></div>
-  <p class="small" style="text-align:center;margin-top:18px">${APP.name} <b>v${APP.version}</b> · <button class="linkbtn" data-upd>업데이트 확인</button><br>입력한 내용은 이 기기에만 저장되고 어디로도 보내지 않아요.</p>`;
+  <p class="small" style="text-align:center;margin-top:18px">${APP.name} <b>v${APP.version}</b> · <button class="linkbtn" data-upd>업데이트 확인</button><br>입력한 내용은 이 기기에만 저장돼요. 남 레시피에 공유한 레시피만 온라인에 올라가요.</p>`;
   $("exp").onclick=()=>{const b=new Blob([JSON.stringify({app:APP.id,appVersion:APP.version,savedAt:new Date().toISOString(),...data},null,1)],{type:"application/json"});const a=document.createElement("a");
     a.href=URL.createObjectURL(b);a.download="sauce-note-backup.json";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000)};
   $("imp").onchange=async e=>{const f=e.target.files[0];if(!f)return;
@@ -347,28 +364,118 @@ function removeAlias(name,a){const k=norm(name);data.alias[k]=(data.alias[k]||[]
 /* 탭 첫 화면 아래(탭 바로 위)에 고정되는 버튼 줄. 두 탭이 같은 자리·같은 모양을 쓴다 */
 const ACT={
   r:`<a class="btn pri" href="#new">+ 내 소스 추가</a>`,
+  o:`<button class="btn pri" data-act="reload">↻ 새로 불러오기</button>`,
   s:`<button class="btn pri" data-act="addstore">+ 가게 추가</button><a class="btn" href="#sauces"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>소스 설정</a>`};
 function actions(tab){act.innerHTML=tab?ACT[tab]:"";act.hidden=!tab;document.body.classList.toggle("acting",!!tab)}
-act.addEventListener("click",e=>{if(e.target.closest("[data-act=addstore]"))askName({title:"가게 추가",placeholder:"예: 하이디라오 명동점",ok:"추가",onOk:addStore})});
+act.addEventListener("click",e=>{if(e.target.closest("[data-act=reload]"))return loadOthers(true);if(e.target.closest("[data-act=addstore]"))askName({title:"가게 추가",placeholder:"예: 하이디라오 명동점",ok:"추가",onOk:addStore})});
 function addStore(n){const s={id:uid(),name:n.slice(0,40),loc:{},zones:[{id:uid(),name:"소스대 1",rows:[[],[]]}]};
   data.stores.push(s);data.cur=s.id;save();say("가게를 추가했어요");location.hash="st-"+encodeURIComponent(s.id)}
 /* 이름 하나 받는 창 */
 function askName(o){
   dlg.innerHTML=`<form class="sheet" id="askf"><div class="sheet-h"><b>${esc(o.title)}</b><button type="button" class="btn sm" data-x>닫기</button></div>
-  <input id="askv" placeholder="${esc(o.placeholder)}" maxlength="40" autocomplete="off" aria-label="${esc(o.title)}"><button class="btn pri">${esc(o.ok)}</button></form>`;
+  ${o.label?`<p class="small" style="margin:0">${esc(o.label)}</p>`:""}<input id="askv" placeholder="${esc(o.placeholder)}" value="${esc(o.value||"")}" maxlength="${o.max||40}" autocomplete="off" aria-label="${esc(o.title)}"><button class="btn pri">${esc(o.ok)}</button></form>`;
   dlg.onclose=null;dlg.onclick=e=>{if(e.target===dlg||e.target.closest("[data-x]"))dlg.close()};
   $("askf").onsubmit=e=>{e.preventDefault();const v=$("askv").value.trim();if(!v)return say("이름을 적어 주세요");dlg.close();o.onOk(v)};
   dlg.showModal();$("askv").focus();
 }
 
+/* ── 남 레시피 탭: Supabase에 모두가 올린 레시피 ──
+   - 로그인 화면 없이 '익명 로그인'으로 기기마다 사용자 id를 받는다(sauce-note-cloud). 내가 올린 것만 내릴 수 있다(RLS)
+   - 받아 온 목록은 sauce-note-others에 담아 두어 인터넷이 없어도 마지막 목록을 볼 수 있다
+   - 이 두 키는 캐시라 백업에 넣지 않는다 */
+const CKEY="sauce-note-cloud",OKEY="sauce-note-others";
+const cloudOn=()=>!!(CLOUD.url&&CLOUD.key);
+let sess=null;try{sess=JSON.parse(localStorage.getItem(CKEY))}catch(e){}
+async function api(path,o={}){
+  const h={apikey:CLOUD.key,"Content-Type":"application/json",...(o.headers||{})};
+  if(o.auth)h.Authorization="Bearer "+await token();else if(CLOUD.key.startsWith("eyJ"))h.Authorization="Bearer "+CLOUD.key;
+  const r=await fetch(CLOUD.url.replace(/\/+$/,"")+path,{method:o.method||"GET",headers:h,body:o.body?JSON.stringify(o.body):undefined,cache:"no-store"});
+  const txt=await r.text();let j=null;try{j=txt?JSON.parse(txt):null}catch(e){}
+  if(!r.ok){const e=new Error((j&&(j.msg||j.message||j.error_description||j.error))||"HTTP "+r.status);e.status=r.status;throw e}
+  return j}
+async function token(){
+  const now=Date.now()/1000;if(sess?.at&&sess.exp>now+60)return sess.at;
+  let j=null;
+  if(sess?.rt)try{j=await api("/auth/v1/token?grant_type=refresh_token",{method:"POST",body:{refresh_token:sess.rt}})}catch(e){if(!e.status)throw e}
+  if(!j)j=await api("/auth/v1/signup",{method:"POST",body:{}});
+  sess={at:j.access_token,rt:j.refresh_token,exp:j.expires_at||now+(j.expires_in||3600),uid:j.user?.id||sess?.uid||""};
+  try{localStorage.setItem(CKEY,JSON.stringify(sess))}catch(e){}
+  return sess.at}
+const cloudErr=e=>!e.status?"인터넷 연결을 확인해 주세요":e.status===401||e.status===403?"권한이 없어요 ("+e.message+")":"서버 오류예요 ("+e.message+")";
+const str=(v,n)=>typeof v==="string"?v.slice(0,n):"";
+function fromRow(r){if(!isObj(r))return null;
+  const items=Array.isArray(r.items)?r.items.filter(i=>Array.isArray(i)&&typeof i[0]==="string"&&i[0].trim()).map(i=>[i[0].slice(0,30),str(i[1],20)]).slice(0,30):[];
+  if(!r.id||!items.length)return null;
+  return{id:String(r.id),remote:true,owner:str(r.owner,60),author:str(r.author,20),name:str(r.name,30)||"이름 없는 소스",desc:str(r.description,60),
+    taste:Array.isArray(r.taste)?r.taste.filter(t=>TASTES.includes(t)).slice(0,4):[],hot:Math.max(0,Math.min(3,+r.hot||0)),items,tip:str(r.tip,120),at:str(r.created_at,40)}}
+function othersCache(){try{const c=JSON.parse(localStorage.getItem(OKEY));if(c&&Array.isArray(c.list))return c}catch(e){}return{at:0,list:[]}}
+let loading=false;
+async function loadOthers(force){
+  if(!cloudOn()||loading)return;
+  if(!force&&Date.now()-othersCache().at<60000)return;
+  loading=true;if(force)say("불러오는 중…");
+  try{const rows=await api("/rest/v1/recipes?select=id,owner,author,name,description,taste,hot,items,tip,created_at&order=created_at.desc&limit=500");
+    const list=(Array.isArray(rows)?rows:[]).map(fromRow).filter(Boolean);
+    try{localStorage.setItem(OKEY,JSON.stringify({at:Date.now(),list}))}catch(e){}
+    if(force)say(`${list.length}개를 불러왔어요`)}
+  catch(e){say(cloudErr(e))}
+  finally{loading=false;if(location.hash==="#others"){const y=scroller.scrollTop;others();scroller.scrollTop=y}}}
+const isMineRemote=r=>(sess?.uid&&r.owner===sess.uid)||data.custom.some(c=>c.shared===r.id);
+const inMine=r=>data.custom.find(c=>c.from===r.id||c.shared===r.id);
+const when=t=>{const d=new Date(t);return isNaN(d)?"":`${d.getMonth()+1}월 ${d.getDate()}일`};
+const OFILTERS=["전체","고소","매콤","새콤","담백","내가 올린"];
+function others(){
+  head({title:"남 레시피",sub:"다른 사람들이 공유한 소스 레시피"});
+  if(!cloudOn()){app.innerHTML=`${hintHTML()}<p class="empty">온라인 연결을 아직 설정하지 않았어요.<br>설정이 끝나면 다른 사람들이 공유한 레시피가 여기에 보여요.</p>`;return}
+  const c=othersCache(),k=oq;
+  const list=c.list.filter(r=>(ofilter==="전체"||(ofilter==="내가 올린"?isMineRemote(r):r.taste.includes(ofilter)))&&(!k||(r.name+r.author+r.items.map(i=>[i[0],...aliasesOf(ak(i[0]))].join(" ")).join(" ")).includes(k)));
+  app.innerHTML=`${hintHTML()}<input id="oq" type="search" placeholder="소스 이름·재료·올린 사람으로 찾기" value="${esc(oq)}" aria-label="남 레시피 검색">
+  <div class="chips">${OFILTERS.map(t=>`<button class="chip" data-of2="${t}" aria-pressed="${t===ofilter}">${t}</button>`).join("")}</div>
+  <div class="list">${list.map(r=>`<a class="card" href="#o-${enc(r.id)}"><div class="row"><b>${esc(r.name)}</b><span class="hot">${hot(r.hot)}</span></div>
+   <div class="d">${esc(r.desc||r.items.map(i=>i[0]).join(", "))}</div>
+   <div class="row" style="margin-top:6px">${tags(r)}${isMineRemote(r)?'<span class="tag">내가 올림</span>':inMine(r)?'<span class="tag">내 레시피에 있음</span>':""}<span class="by">${esc(r.author||"이름 없음")}${r.at?" · "+when(r.at):""}</span></div></a>`).join("")
+    ||`<p class="empty">${c.at?(k||ofilter!=="전체"?"찾는 레시피가 없어요.":"아직 공유된 레시피가 없어요.<br>내 레시피에서 내 소스를 열고 <b>남 레시피에 공유하기</b>를 눌러 보세요."):loading?"불러오는 중…":"아직 불러오지 못했어요.<br>아래 <b>새로 불러오기</b>를 눌러 보세요."}</p>`}</div>
+  ${c.at?`<p class="small" style="text-align:center;margin-top:18px">${c.list.length}개 · ${new Date(c.at).toLocaleString("ko-KR",{month:"numeric",day:"numeric",hour:"numeric",minute:"2-digit"})}에 불러옴</p>`:""}`;
+  const qi=$("oq");qi.oninput=()=>{oq=qi.value.trim();const p=qi.selectionStart;others();const n=$("oq");n.focus();n.setSelectionRange(p,p)};
+  loadOthers(false);
+}
+function otherDetail(id){
+  const r=othersCache().list.find(x=>x.id===id);if(!r){location.hash="others";return}
+  const have=inMine(r),own=isMineRemote(r);
+  const foot=`<div class="nav" style="margin-top:18px">${have?`<a class="btn" href="#s-${enc(have.id)}">내 레시피에서 보기</a>`:`<button class="btn pri" data-take="${esc(r.id)}">+ 내 레시피에 추가</button>`}</div>
+    <p class="small" style="margin:8px 0 0">${esc(r.author||"이름 없음")} 님이 ${r.at?when(r.at)+"에 ":""}올린 레시피예요.${own?" 내가 올린 레시피라 내 레시피의 이 소스에서 내릴 수 있어요.":""}</p>`;
+  detailView(r,"o-"+id,["남 레시피","#others"],foot);
+}
+function takeRecipe(r){
+  if(inMine(r))return say("이미 내 레시피에 있어요");
+  const s={id:"my-"+uid(),custom:true,name:r.name,desc:r.desc,taste:[...r.taste],hot:r.hot,items:r.items.map(i=>[...i]),tip:r.tip,from:r.id,author:r.author};
+  data.custom.push(s);save();say("내 레시피에 추가했어요");otherDetail(r.id)}
+async function share(s){
+  if(s.shared)return;say("공유하는 중…");
+  try{const rows=await api("/rest/v1/recipes",{method:"POST",auth:true,headers:{Prefer:"return=representation"},
+      body:{author:data.nick,name:s.name.slice(0,30),description:(s.desc||"").slice(0,60),taste:(s.taste||[]).filter(t=>TASTES.includes(t)).slice(0,4),hot:Math.max(0,Math.min(3,+s.hot||0)),items:s.items.slice(0,30).map(([n,a])=>[n.slice(0,30),String(a||"").slice(0,20)]),tip:(s.tip||"").slice(0,120)}});
+    const r=fromRow(Array.isArray(rows)?rows[0]:rows);if(!r)throw new Error("응답이 이상해요");
+    s.shared=r.id;save();
+    const c=othersCache();c.list=[r,...c.list.filter(x=>x.id!==r.id)];try{localStorage.setItem(OKEY,JSON.stringify(c))}catch(e){}
+    say("남 레시피에 공유했어요");if(location.hash==="#s-"+encodeURIComponent(s.id))detail(s.id)}
+  catch(e){say(cloudErr(e))}}
+async function unshare(s){
+  if(!s.shared)return true;say("내리는 중…");
+  try{const gone=await api(`/rest/v1/recipes?id=eq.${encodeURIComponent(s.shared)}`,{method:"DELETE",auth:true,headers:{Prefer:"return=representation"}});
+    if(!Array.isArray(gone)||!gone.length){const still=await api(`/rest/v1/recipes?select=id&id=eq.${encodeURIComponent(s.shared)}`);
+      if(Array.isArray(still)&&still.length){say("이 기기에서 올린 레시피가 아니라 내릴 수 없어요");return false}}
+    const c=othersCache();c.list=c.list.filter(x=>x.id!==s.shared);try{localStorage.setItem(OKEY,JSON.stringify(c))}catch(e){}
+    delete s.shared;save();say("남 레시피에서 내렸어요");return true}
+  catch(e){say(cloudErr(e));return false}}
+
 function route(){let h=location.hash.slice(1);try{h=decodeURIComponent(h)}catch(e){}
   dlg.onclose=null;if(dlg.open)dlg.close();
   sel=null;document.body.classList.remove("tooling");
   editing=null;
-  const tab=h==="stores"||h==="sauces"||h.startsWith("st-")?"s":"r";
+  const tab=h==="stores"||h==="sauces"||h.startsWith("st-")?"s":h==="others"||h.startsWith("o-")?"o":"r";redraw=null;
   document.querySelectorAll(".tab").forEach(a=>{if(a.dataset.tab===tab)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current")});
-  actions(h===""?"r":h==="stores"?"s":null);
-  if(h.startsWith("st-"))storeEdit(h.slice(3));else if(h.startsWith("s-"))detail(h.slice(2));else if(h==="stores")stores();else if(h==="sauces")sauces();else if(h==="new")newSauce();else home();
+  actions(h===""?"r":h==="others"?"o":h==="stores"?"s":null);
+  if(h==="others")others();else if(h.startsWith("o-"))otherDetail(h.slice(2));else if(h.startsWith("st-"))storeEdit(h.slice(3));else if(h.startsWith("s-"))detail(h.slice(2));else if(h==="stores")stores();else if(h==="sauces")sauces();else if(h==="new")newSauce();else home();
   scroller.scrollTop=0}
 
 app.addEventListener("click",e=>{const t=e.target.closest("button,input");if(!t)return;const d=t.dataset;
@@ -377,8 +484,16 @@ app.addEventListener("click",e=>{const t=e.target.closest("button,input");if(!t)
     if(filter==="즐겨찾기"){const y=scroller.scrollTop;home();scroller.scrollTop=y}else{t.setAttribute("aria-pressed",on);t.textContent=on?"★":"☆"}return}
   if(d.ck!==undefined){const id=app.dataset.sid;(checks[id]||(checks[id]={}))[d.ck]=t.checked;t.closest(".ing").classList.toggle("done",t.checked);
     app.querySelectorAll(`[data-i="${d.ck}"]`).forEach(x=>x.classList.toggle("done",t.checked));return}
-  if(d.st){data.cur=d.st;save();detail(app.dataset.sid);return}
-  if(d.del){if(d.sure){data.custom=data.custom.filter(x=>x.id!==d.del);data.fav=data.fav.filter(x=>x!==d.del);save();location.hash=""}else{d.sure=1;t.textContent="한 번 더 누르면 삭제"}return}
+  if(d.st){data.cur=d.st;save();const y=scroller.scrollTop;redraw?.();scroller.scrollTop=y;return}
+  if(d.del){if(!d.sure){d.sure=1;t.textContent="한 번 더 누르면 삭제";return}
+    const mine=data.custom.find(x=>x.id===d.del);
+    const drop=()=>{data.custom=data.custom.filter(x=>x.id!==d.del);data.fav=data.fav.filter(x=>x!==d.del);save();location.hash=""};
+    if(mine?.shared){t.disabled=true;return unshare(mine).then(ok=>{if(ok)drop();else{t.disabled=false}})}
+    return drop()}
+  if(d.share){const mine=data.custom.find(x=>x.id===d.share);if(mine)askName({title:"남 레시피에 공유하기",placeholder:"예: 훠궈러버",value:data.nick,label:"다른 사람에게 보일 내 이름(닉네임)",ok:"공유하기",max:20,onOk:n=>{data.nick=n.slice(0,20);save();share(mine)}});return}
+  if(d.unshare){const mine=data.custom.find(x=>x.id===d.unshare);if(mine){t.disabled=true;unshare(mine).then(ok=>{if(ok)detail(mine.id);else t.disabled=false})}return}
+  if(d.of2!==undefined){ofilter=d.of2;others();return}
+  if(d.take){const r=othersCache().list.find(x=>x.id===d.take);if(r)takeRecipe(r);return}
   if(d.upd!==undefined)return checkUpdate();
   if(d.hintx!==undefined){try{localStorage.setItem(HINT_KEY,"1")}catch(e){}$("hint")?.remove();return}
   if(d.ren!==undefined){editing=norm(d.ren);sauces();const r=$("ren");r.focus();r.select();return}
