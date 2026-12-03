@@ -5,7 +5,7 @@ const TASTES=["전체","고소","매콤","새콤","담백","내 소스"];
 const FILTERS=["전체","즐겨찾기",...TASTES.slice(1)]; // 레시피 목록 분류 칩
 /* 앱 정보. 배포할 때 VERSION을 올리고 sw.js의 VERSION도 같이 올린다.
    SCHEMA는 저장 데이터 모양이 바뀔 때만 올리고 migrate()에 변환을 추가한다. */
-const APP={id:"sauce-note",name:"소스노트",version:"1.5.0",schema:6};
+const APP={id:"sauce-note",name:"소스노트",version:"1.5.1",schema:6};
 /* 남 레시피(온라인 공유)용 Supabase 프로젝트. 비어 있으면 남 레시피 탭은 '준비 중'으로 보인다.
    key는 publishable(anon) 키라 공개 저장소에 있어도 된다. 누가 무엇을 할 수 있는지는 supabase.sql의 RLS 규칙이 정한다 */
 const CLOUD={url:"",key:""};
@@ -66,6 +66,8 @@ function cleanAlias(a){const out={},seen=new Set();if(!isObj(a))return out;
   for(const k of Object.keys(out))if(seen.has(k))delete out[k];return out}
 let readOnly=false; // 더 새 버전 앱이 저장한 데이터면 덮어쓰지 않음
 try{const s=localStorage.getItem(KEY);if(s)data=clean(JSON.parse(s))}catch(e){if(e.message==="newer")readOnly=true}
+// 저장 공간이 부족할 때 브라우저가 이 앱 데이터를 먼저 지우지 않도록 '계속 보관'을 요청(지원하는 브라우저만)
+try{navigator.storage?.persist?.().catch(()=>{})}catch(e){}
 function say(t){toast.textContent=t;toast.classList.add("on");clearTimeout(say.t);say.t=setTimeout(()=>toast.classList.remove("on"),1800)}
 function save(){if(readOnly)return say("더 새 버전에서 만든 데이터라 저장하지 않았어요. 앱을 업데이트해 주세요");try{localStorage.setItem(KEY,JSON.stringify(data))}catch(e){say("저장 공간에 쓸 수 없어요")}}
 const store=()=>data.stores.find(s=>s.id===data.cur)||data.stores[0]||null;
