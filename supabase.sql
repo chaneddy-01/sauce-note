@@ -34,3 +34,38 @@ create policy "delete own" on public.recipes for delete to authenticated
 
 grant select on public.recipes to anon, authenticated;
 grant insert, delete on public.recipes to authenticated;
+
+-- ── 가게별 소스바 공유 (v1.7) ──
+-- 가게 소스바를 저장할 때마다 새 버전 한 줄이 쌓인다(고치거나 지우지 않음). 최신 버전이 기본으로 보이고, 예전 버전은 날짜별로 본다.
+create table if not exists public.store_versions (
+  id          uuid primary key default gen_random_uuid(),
+  store_id    uuid not null,
+  owner       uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  author      text not null default '' check (char_length(author) <= 20),
+  name        text not null check (char_length(name) between 1 and 40),
+  zones       jsonb not null check (jsonb_typeof(zones) = 'array' and jsonb_array_length(zones) <= 20 and pg_column_size(zones) < 30000),
+  created_at  timestamptz not null default now()
+);
+create index if not exists store_versions_store on public.store_versions (store_id, created_at desc);
+
+alter table public.store_versions enable row level security;
+
+drop policy if exists "anyone can read" on public.store_versions;
+create policy "anyone can read" on public.store_versions for select to anon, authenticated using (true);
+
+-- 올리기: 익명 로그인한 기기, 한 기기에 1시간 60개까지
+drop policy if exists "insert own" on public.store_versions;
+create policy "insert own" on public.store_versions for insert to authenticated
+  with check (owner = (select auth.uid())
+              and (select count(*) from public.store_versions v
+                   where v.owner = (select auth.uid()) and v.created_at > now() - interval '1 hour') < 60);
+
+grant select on public.store_versions to anon, authenticated;
+grant insert on public.store_versions to authenticated;
+
+-- 가게마다 최신 버전 하나
+create or replace view public.store_latest with (security_invoker = true) as
+  select distinct on (store_id) id, store_id, author, name, zones, created_at
+  from public.store_versions
+  order by store_id, created_at desc;
+grant select on public.store_latest to anon, authenticated;

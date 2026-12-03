@@ -141,3 +141,7 @@ body.acting .panel{bottom:calc(130px + max(4px,env(safe-area-inset-bottom) - 18p
 .pi .small{text-align:end}
 @media(prefers-reduced-motion:reduce){.panel{transition:none}}
 @media(max-width:420px){.top h1{font-size:30px}.top svg{width:64px}.top.sub h1{font-size:26px}}
+.vrow{display:flex;align-items:center;gap:8px;width:100%;padding:11px 2px;border:0;border-top:1px solid var(--line);background:none;color:inherit;font:inherit;text-align:start;cursor:pointer}
+.sec h3+.vrow{border-top:0}.vrow .go{margin-inline-start:auto;color:var(--mut)}.vrow.on{font-weight:700}
+.vprev{padding:4px 0 12px}
+.vrow .vt{display:flex;flex-direction:column;min-width:0;flex:1}.vrow .tag{flex:none;white-space:nowrap}.vrow .go{flex:none;margin-inline-start:4px}

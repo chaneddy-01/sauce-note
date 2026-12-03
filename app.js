@@ -5,13 +5,13 @@ const TASTES=["전체","고소","매콤","새콤","담백","내 소스"];
 const FILTERS=["전체","즐겨찾기",...TASTES.slice(1,5)]; // 내 레시피 분류 칩
 /* 앱 정보. 배포할 때 VERSION을 올리고 sw.js의 VERSION도 같이 올린다.
    SCHEMA는 저장 데이터 모양이 바뀔 때만 올리고 migrate()에 변환을 추가한다. */
-const APP={id:"sauce-note",name:"소스노트",version:"1.6.0",schema:7};
+const APP={id:"sauce-note",name:"소스노트",version:"1.7.0",schema:8};
 /* 남 레시피(온라인 공유)용 Supabase 프로젝트. 비어 있으면 남 레시피 탭은 '준비 중'으로 보인다.
    key는 publishable(anon) 키라 공개 저장소에 있어도 된다. 누가 무엇을 할 수 있는지는 supabase.sql의 RLS 규칙이 정한다 */
 const CLOUD={url:"https://mrjvwmnjuiixqnhwowdm.supabase.co",key:"sb_publishable_X0Q0-BU_bWass-Bruvz5Jg_3swzCWE3"};
 const KEY="sauce-note-v1",MAXR=8,MAXN=12; // KEY는 바꾸면 기존 사용자 데이터가 사라지므로 고정
 let sel=null; // 가게 편집에서 고른 소스통 {zi,r,i}
-let data={custom:[],stores:[],cur:null,extra:[],rename:{},fav:[],alias:{},nick:"",shareDef:{}};
+let data={custom:[],stores:[],cur:null,extra:[],rename:{},fav:[],alias:{},nick:"",shareDef:{},hide:[]};
 let editing=null; // 소스 설정에서 이름을 고치는 중인 소스
 let filter="전체",q="",sq="",checks={}; // sq: 소스 상세의 가게 검색어
 let ofilter="전체",oq="",redraw=null; // 남 레시피 분류·검색어, 소스 상세 다시 그리기
@@ -44,7 +44,9 @@ function cleanZone(z){if(!isObj(z))return null;
   if(!rows.length)rows=[[]];
   return{id:String(z.id||uid()),name:String(z.name||"소스대").slice(0,30),rows}}
 function cleanStore(x){if(!isObj(x))return null;
-  return{id:String(x.id||uid()),name:String(x.name||"이름 없는 가게").slice(0,40),loc:isObj(x.loc)?x.loc:{},zones:Array.isArray(x.zones)?x.zones.map(cleanZone).filter(Boolean):[]}}
+  const o={id:String(x.id||uid()),name:String(x.name||"이름 없는 가게").slice(0,40),loc:isObj(x.loc)?x.loc:{},zones:Array.isArray(x.zones)?x.zones.map(cleanZone).filter(Boolean):[]};
+  for(const k of["sid","ver","base","at","by"])if(typeof x[k]==="string"&&x[k])o[k]=x[k]; // 공유 소스바: 서버 가게 id, 기준 버전 id, 그때 내용, 날짜, 올린 사람
+  return o}
 function cleanSauce(s){if(!isObj(s)||!Array.isArray(s.items))return null;
   const o={...s};for(const k of["shared","from","author"])if(typeof o[k]!=="string"||!o[k])delete o[k];
   return{...o,id:String(s.id||"my-"+uid()),custom:true,name:String(s.name||"이름 없는 소스"),taste:Array.isArray(s.taste)?s.taste:[],hot:+s.hot||0,
@@ -55,13 +57,15 @@ function cleanSauce(s){if(!isObj(s)||!Array.isArray(s.items))return null;
    schema 3(v1.3): fav(즐겨찾기한 레시피 id) 없음 → clean이 빈 배열로 채움
    schema 4(v1.3.9): alias(소스의 다른 이름) 없음 → clean이 빈 값으로 채움
    schema 5(v1.4): nick(공유할 때 보일 이름) 없음, 내 소스에 shared(올린 id)·from(가져온 id)·author 없음 → 빈 값
-   schema 6(v1.5): shareDef(남 레시피에 올린 기본 레시피 {레시피 id: 올린 id}) 없음 → 빈 값 */
+   schema 6(v1.5): shareDef(남 레시피에 올린 기본 레시피 {레시피 id: 올린 id}) 없음 → 빈 값
+   schema 7(v1.6): hide(목록에서 뺀 공유 가게 id) 없음, 가게에 sid·ver·base·at·by 없음 → 빈 값(다음 동기화 때 올라감) */
 function migrate(d){if(!isObj(d))return{};const v=+d.schema||1;if(v>APP.schema)throw new Error("newer");return d}
 function clean(d){d=migrate(d);return{schema:APP.schema,custom:Array.isArray(d.custom)?d.custom.map(cleanSauce).filter(Boolean):[],stores:Array.isArray(d.stores)?d.stores.map(cleanStore).filter(Boolean):[],cur:d.cur??null,
   extra:Array.isArray(d.extra)?[...new Map(d.extra.filter(v=>typeof v==="string"&&norm(v)).map(v=>[norm(v),v.slice(0,30)])).values()]:[],
   rename:isObj(d.rename)?Object.fromEntries(Object.entries(d.rename).filter(([k,v])=>typeof v==="string"&&norm(v)).map(([k,v])=>[norm(k),v.slice(0,30)])):{},
   fav:Array.isArray(d.fav)?[...new Set(d.fav.filter(v=>typeof v==="string"&&v).map(v=>v.slice(0,60)))]:[],
   alias:cleanAlias(d.alias),nick:typeof d.nick==="string"?d.nick.trim().slice(0,20):"",
+  hide:Array.isArray(d.hide)?[...new Set(d.hide.filter(v=>typeof v==="string"&&v))]:[],
   shareDef:isObj(d.shareDef)?Object.fromEntries(Object.entries(d.shareDef).filter(([k,v])=>typeof v==="string"&&v).map(([k,v])=>[String(k),v.slice(0,60)])):{}}}
 /* alias: {소스 키(공백 뺀 이름): ["다른 이름", ...]}. 다른 이름 하나는 한 소스에만 붙는다 */
 function cleanAlias(a){const out={},seen=new Set();if(!isObj(a))return out;
@@ -210,14 +214,16 @@ function newSauce(){
 }
 
 /* ── 가게별 소스바 탭 ── */
-function stores(){
+function stores(){syncStores(false);
   head({title:"가게별 소스바",sub:"자주 가는 지점의 소스바 배치를 그려 두세요"});
   const cur=store();
   app.innerHTML=`${hintHTML()}<div class="list">${data.stores.map(x=>`<a class="card" href="#st-${enc(x.id)}"><div class="row"><b>${esc(x.name)}</b>${cur&&x.id===cur.id&&data.stores.length>1?'<span class="tag">레시피에 표시 중</span>':""}<span class="go">›</span></div>
-   <div class="d">${x.zones.length?`구역 ${x.zones.length}개 · 재료 ${filled(x)}개 배치`:"아직 소스바를 그리지 않았어요"}</div></a>`).join("")||'<p class="empty">등록된 가게가 없어요.<br>아래 <b>+ 가게 추가</b>를 눌러 보세요.</p>'}</div>
+   <div class="d">${x.zones.length?`구역 ${x.zones.length}개 · 재료 ${filled(x)}개 배치`:"아직 소스바를 그리지 않았어요"}</div>${cloudOn()?`<div class="small" style="margin-top:2px">${dirty(x)?"공유 대기 중 (인터넷이 연결되면 올라가요)":x.at?`최신 ${verTime(x.at)}${x.by?" · "+esc(x.by):""}`:""}</div>`:""}</a>`).join("")||'<p class="empty">등록된 가게가 없어요.<br>아래 <b>+ 가게 추가</b>를 눌러 보세요.</p>'}</div>
+  ${cloudOn()?`<div class="sec"><h3>소스바 공유</h3><p class="small" style="margin-top:0">가게 소스바는 모두와 공유돼요. 누군가 고치면 최신 버전이 보이고, 가게 화면 아래 <b>버전 기록</b>에서 날짜별로 예전 버전을 볼 수 있어요.</p>
+  <div class="row"><span>내 이름: <b>${esc(data.nick||"이름 없음")}</b></span><button class="btn sm" data-nick>바꾸기</button>${data.hide.length?`<button class="btn sm" data-unhide style="margin-inline-start:auto">뺀 가게 ${data.hide.length}곳 다시 보기</button>`:""}</div></div>`:""}
   <div class="sec"><h3>백업</h3><p class="small" style="margin-top:0">폰을 바꾸거나 앱을 지우기 전에 백업 파일을 저장해 두세요. 내 소스와 가게 소스바가 모두 들어 있어요.</p>
   <div class="row"><button class="btn" id="exp">백업 파일 저장</button><label class="btn" style="margin:0">백업 불러오기<input type="file" id="imp" accept=".json,application/json" hidden></label></div></div>
-  <p class="small" style="text-align:center;margin-top:18px">${APP.name} <b>v${APP.version}</b> · <button class="linkbtn" data-upd>업데이트 확인</button><br>입력한 내용은 이 기기에만 저장돼요. 남 레시피에 공유한 레시피만 온라인에 올라가요.</p>`;
+  <p class="small" style="text-align:center;margin-top:18px">${APP.name} <b>v${APP.version}</b> · <button class="linkbtn" data-upd>업데이트 확인</button><br>내 레시피는 이 기기에만 저장돼요. 남 레시피에 공유한 레시피와 가게 소스바는 온라인에도 올라가요.</p>`;
   $("exp").onclick=()=>{const b=new Blob([JSON.stringify({app:APP.id,appVersion:APP.version,savedAt:new Date().toISOString(),...data},null,1)],{type:"application/json"});const a=document.createElement("a");
     a.href=URL.createObjectURL(b);a.download="sauce-note-backup.json";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000)};
   $("imp").onchange=async e=>{const f=e.target.files[0];if(!f)return;
@@ -245,7 +251,8 @@ function storeEdit(id){
   <button class="btn" data-op="add-zone" style="width:100%;margin-top:14px">+ 구역 추가 (다른 소스대·벽쪽 선반 등)</button>
   ${need.length?`<div class="sec"><h3>레시피 재료 중 아직 자리가 없는 것 (${need.length})</h3><div class="chips" style="margin-top:4px">${need.map(n=>`<span class="tag">${esc(n)}</span>`).join("")}</div></div>`:`<p class="small" style="text-align:center;margin-top:14px">레시피에 나오는 재료를 모두 배치했어요.</p>`}
   <div class="sec"><h3>가게 설정</h3><label for="stname" style="margin-top:0">가게 이름</label><input id="stname" value="${esc(st.name)}">
-  <div class="row" style="margin-top:12px">${isCur?'<span class="small">레시피 화면에서 이 가게를 보여 주고 있어요.</span>':'<button class="btn sm" data-op="def">레시피에서 이 가게 보기</button>'}<button class="btn sm warn" data-op="del-store" style="margin-inline-start:auto">가게 삭제</button></div></div>
+  <div class="row" style="margin-top:12px">${isCur?'<span class="small">레시피 화면에서 이 가게를 보여 주고 있어요.</span>':'<button class="btn sm" data-op="def">레시피에서 이 가게 보기</button>'}<button class="btn sm warn" data-op="del-store" style="margin-inline-start:auto">내 목록에서 빼기</button></div></div>
+  ${cloudOn()?`<div class="sec" id="vers"><h3>버전 기록</h3>${versHTML(st)}</div>`:""}
   ${toolOf(st)}`;
   document.body.classList.toggle("tooling",!!sel);
   app.dataset.stid=id;
@@ -282,7 +289,8 @@ function editOp(st,op,zi,t){const z=st.zones[zi],ok=()=>{save();storeEdit(st.id)
   case"rm-row":{const r=+t.dataset.r;if(z.rows.length<=1)return say("줄이 하나는 있어야 해요");if(z.rows[r]?.length)return;z.rows.splice(r,1);return ok()}
   case"del-zone":if(z.rows.flat().length&&!sure("정말 삭제"))return;st.zones.splice(zi,1);ok();say("구역을 삭제했어요");return;
   case"def":data.cur=st.id;ok();say("레시피 화면에서 이 가게를 보여 줘요");return;
-  case"del-store":if(!sure("한 번 더 누르면 삭제"))return;data.stores=data.stores.filter(x=>x!==st);if(data.cur===st.id)data.cur=null;save();say("가게를 삭제했어요");location.hash="stores";return;
+  case"vers":return loadVers(st);
+  case"del-store":if(!sure("한 번 더 누르면 빼기"))return;if(st.sid&&!data.hide.includes(st.sid))data.hide.push(st.sid);data.stores=data.stores.filter(x=>x!==st);if(data.cur===st.id)data.cur=null;save();say(st.sid?"내 목록에서 뺐어요. 다른 사람에게는 그대로 보여요":"가게를 삭제했어요");location.hash="stores";return;
   }}
 
 /* 소스 목록에서 하나 고르는 창 (소스바 소스통, 내 소스 추가에서 같이 씀)
@@ -376,7 +384,11 @@ const ACT={
   s:`<button class="btn pri" data-act="addstore">+ 가게 추가</button><a class="btn" href="#sauces"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>소스 설정</a>`};
 function actions(tab){act.innerHTML=tab?ACT[tab]:"";act.hidden=!tab;document.body.classList.toggle("acting",!!tab)}
 act.addEventListener("click",e=>{if(e.target.closest("[data-act=reload]"))return loadOthers(true);if(e.target.closest("[data-act=addstore]"))askName({title:"가게 추가",placeholder:"예: 하이디라오 명동점",ok:"추가",onOk:addStore})});
-function addStore(n){const s={id:uid(),name:n.slice(0,40),loc:{},zones:[{id:uid(),name:"소스대 1",rows:[[],[]]}]};
+function addStore(n){
+  const same=data.stores.find(x=>norm(x.name).toLowerCase()===norm(n).toLowerCase());if(same){say("이미 있는 가게예요");location.hash="st-"+encodeURIComponent(same.id);return}
+  const rem=latest.find(r=>norm(r.name).toLowerCase()===norm(n).toLowerCase());
+  if(rem){const st=adopt({id:uid(),loc:{}},rem);data.hide=data.hide.filter(h=>h!==rem.store_id);data.stores.push(st);data.cur=st.id;save();say("다른 사람이 이미 그려 둔 가게라 그 소스바를 불러왔어요");location.hash="st-"+encodeURIComponent(st.id);return}
+  const s={id:uid(),name:n.slice(0,40),loc:{},zones:[{id:uid(),name:"소스대 1",rows:[[],[]]}]};
   data.stores.push(s);data.cur=s.id;save();say("가게를 추가했어요");location.hash="st-"+encodeURIComponent(s.id)}
 /* 이름 하나 받는 창 */
 function askName(o){
@@ -480,7 +492,76 @@ async function unshareId(sid){
     save();say("남 레시피에서 내렸어요");return true}
   catch(e){say(cloudErr(e));return false}}
 
+/* ── 가게별 소스바 공유 ──
+   서버(store_versions)에는 가게마다 저장한 버전이 쌓인다. store_latest = 가게별 최신 버전.
+   기기 안 data.stores가 화면에 쓰는 사본(오프라인용)이고, 가게마다 sid(서버 가게 id), ver(기준 버전 id), base(그 버전 내용)를 둔다.
+   동기화(syncStores): 내가 안 고친 가게는 최신 버전으로 바꾸고, 고친 가게(dirty)는 새 버전으로 올린다(나중에 올린 것이 최신).
+   가게 편집 화면에서 나갈 때, 앱을 열고 닫을 때, 가게 탭을 열 때 동기화한다. 지금 편집 중인 가게는 건드리지 않는다 */
+const snap=st=>JSON.stringify([st.name,st.zones.map(z=>[z.name,z.rows])]);
+const dirty=st=>snap(st)!==st.base;
+const verTime=t=>{const d=new Date(t);return isNaN(d)?"":`${d.getFullYear()!==new Date().getFullYear()?d.getFullYear()+"년 ":""}${d.getMonth()+1}월 ${d.getDate()}일 ${d.toLocaleTimeString("ko-KR",{hour:"numeric",minute:"2-digit"})}`};
+let latest=[],syncing=null,syncedAt=0,again=false;
+function remZones(z){return(Array.isArray(z)?z:[]).slice(0,20).map(x=>cleanZone(isObj(x)?{name:x.name,rows:x.rows}:null)).filter(Boolean)}
+function adopt(st,r){st.sid=r.store_id;st.ver=r.id;st.name=String(r.name||"이름 없는 가게").slice(0,40);st.zones=remZones(r.zones);st.at=r.created_at||"";st.by=r.author||"";if(!st.by)delete st.by;st.base=snap(st);return st}
+const newSid=()=>crypto.randomUUID?crypto.randomUUID():"10000000-1000-4000-8000-100000000000".replace(/[018]/g,c=>(c^crypto.getRandomValues(new Uint8Array(1))[0]&15>>c/4).toString(16));
+async function pushStore(st){
+  const body={store_id:st.sid||newSid(),author:data.nick||"",name:st.name.slice(0,40),zones:st.zones.slice(0,20).map(z=>({name:z.name,rows:z.rows}))};
+  const rows=await api("/rest/v1/store_versions",{method:"POST",auth:true,headers:{Prefer:"return=representation"},body});
+  const r=Array.isArray(rows)?rows[0]:rows;if(!r?.id)throw new Error("응답이 이상해요");
+  st.sid=r.store_id;st.ver=r.id;st.at=r.created_at||"";st.by=r.author||"";if(!st.by)delete st.by;st.base=snap({name:body.name,zones:st.zones})}
+function syncStores(force,quiet){
+  if(!cloudOn()||!navigator.onLine)return Promise.resolve();
+  if(syncing){if(force)again=true;return syncing}
+  if(!force&&Date.now()-syncedAt<30000)return Promise.resolve();
+  syncing=(async()=>{
+    const open=location.hash.startsWith("#st-")?decodeURIComponent(location.hash.slice(4)):null;
+    let changed=false,pushed=0;
+    try{
+      const L=await api("/rest/v1/store_latest?select=id,store_id,author,name,zones,created_at&order=created_at.desc&limit=1000");
+      latest=Array.isArray(L)?L:[];const by=new Map(latest.map(r=>[r.store_id,r]));
+      for(const st of data.stores){
+        if(st.id===open)continue;
+        if(!st.sid){const rem=latest.find(r=>norm(r.name).toLowerCase()===norm(st.name).toLowerCase()&&!data.stores.some(x=>x.sid===r.store_id));
+          if(rem){if(!filled(st)||snap(st)===snap(adopt({},rem))){adopt(st,rem);changed=true;continue}st.sid=rem.store_id}
+          await pushStore(st);pushed++;changed=true;continue}
+        const rem=by.get(st.sid);
+        if(dirty(st)||!rem){await pushStore(st);pushed++;changed=true}
+        else if(rem.id!==st.ver){adopt(st,rem);changed=true}}
+      for(const r of latest)if(!data.hide.includes(r.store_id)&&!data.stores.some(x=>x.sid===r.store_id)){data.stores.push(adopt({id:uid(),loc:{}},r));changed=true}
+      syncedAt=Date.now();
+      if(pushed&&!quiet)say(`가게 소스바 ${pushed}곳을 공유했어요`);
+    }catch(e){if(!quiet&&e.status!==404)say(cloudErr(e))} // 404: 서버에 표가 아직 없음(supabase.sql 실행 전)
+    finally{syncing=null;if(again){again=false;setTimeout(()=>syncStores(true,true),0)}if(changed){save();if(location.hash==="#stores"){const y=scroller.scrollTop;stores();scroller.scrollTop=y}}}
+  })();
+  return syncing}
+document.addEventListener("visibilitychange",()=>{syncStores(true,true)});
+/* 버전 기록: 가게 편집 화면 아래. 날짜를 누르면 그 버전 소스바를 보여 주고, 예전 버전으로 되돌릴 수 있다(되돌린 것도 새 버전으로 쌓임) */
+let vstate={stid:null,list:null,open:-1};
+function versHTML(st){
+  if(!st.sid)return`<p class="small" style="margin:0">아직 공유되지 않은 가게예요. 이 화면에서 나가면 공유되고 버전 기록이 쌓여요.</p>`;
+  if(!vstate.list)return`<p class="small" style="margin-top:0">누가 언제 이 소스바를 고쳤는지 날짜별로 볼 수 있어요.</p><button class="btn" data-op="vers" style="width:100%">날짜별 버전 보기</button>`;
+  if(!vstate.list.length)return`<p class="small" style="margin:0">버전 기록이 없어요.</p>`;
+  return vstate.list.map((v,i)=>`<button class="vrow${i===vstate.open?" on":""}" data-vi="${i}"><span class="vt"><span>${esc(verTime(v.created_at))}</span><span class="small">${esc(v.author||"이름 없음")}</span></span>${i===0?'<span class="tag">최신</span>':""}${v.id===st.ver?'<span class="tag">지금 보는 버전</span>':""}<span class="go">${i===vstate.open?"⌃":"⌄"}</span></button>`
+    +(i===vstate.open?`<div class="vprev">${remZones(v.zones).length?mapOf({zones:remZones(v.zones)},{items:[]},{}):'<p class="small">빈 소스바예요.</p>'}
+      ${v.id===st.ver&&!dirty(st)?"":`<button class="btn" data-vrestore="${i}" style="width:100%;margin-top:10px">이 버전으로 되돌리기</button>`}</div>`:"")).join("")
+    +(vstate.list.length>=50?'<p class="small">최근 50개까지 보여요.</p>':"")}
+async function loadVers(st){
+  if(!st.sid)return;const box=$("vers");if(box)box.innerHTML='<h3>버전 기록</h3><p class="small" style="margin:0">불러오는 중…</p>';
+  try{const l=await api(`/rest/v1/store_versions?select=id,author,name,zones,created_at&store_id=eq.${encodeURIComponent(st.sid)}&order=created_at.desc&limit=50`);
+    vstate={stid:st.id,list:Array.isArray(l)?l:[],open:-1}}
+  catch(e){say(cloudErr(e));vstate.list=null}
+  const b2=$("vers");if(b2&&location.hash==="#st-"+encodeURIComponent(st.id))b2.innerHTML="<h3>버전 기록</h3>"+versHTML(st)}
+async function restoreVer(st,i){const v=vstate.list?.[i];if(!v)return;
+  st.name=String(v.name||st.name).slice(0,40);st.zones=remZones(v.zones);sel=null;save();
+  try{await pushStore(st);save();say(`${verTime(v.created_at)} 버전으로 되돌렸어요`);await loadVers(st)}
+  catch(e){say("되돌렸어요. 인터넷이 연결되면 공유돼요")}
+  storeEdit(st.id)}
+
+let lastH="";
 function route(){let h=location.hash.slice(1);try{h=decodeURIComponent(h)}catch(e){}
+  if(lastH.startsWith("st-")&&lastH!==h)syncStores(true,true); // 가게 편집을 마치고 나가면 고친 내용을 올린다
+  if(!h.startsWith("st-")||h.slice(3)!==vstate.stid)vstate={stid:h.slice(3),list:null,open:-1};
+  lastH=h;
   dlg.onclose=null;if(dlg.open)dlg.close();
   sel=null;document.body.classList.remove("tooling");
   editing=null;
@@ -506,6 +587,8 @@ app.addEventListener("click",e=>{const t=e.target.closest("button,input");if(!t)
   if(d.unr){t.disabled=true;unshareId(d.unr).then(ok=>{if(ok)location.hash="others";else t.disabled=false});return}
   if(d.unshare){const mine=data.custom.find(x=>x.id===d.unshare);if(mine){t.disabled=true;unshare(mine).then(ok=>{if(ok)detail(mine.id);else t.disabled=false})}return}
   if(d.of2!==undefined){ofilter=d.of2;others();return}
+  if(d.nick!==undefined)return askName({title:"공유할 때 보일 내 이름",placeholder:"예: 훠궈러버",value:data.nick,ok:"저장",max:20,onOk:n=>{data.nick=n.slice(0,20);save();stores()}});
+  if(d.unhide!==undefined){data.hide=[];save();say("다시 불러오는 중…");return syncStores(true)}
   if(d.take){const r=olist().find(x=>x.id===d.take);if(r)takeRecipe(r);return}
   if(d.upd!==undefined)return checkUpdate();
   if(d.hintx!==undefined){try{localStorage.setItem(HINT_KEY,"1")}catch(e){}$("hint")?.remove();return}
@@ -523,6 +606,8 @@ app.addEventListener("click",e=>{const t=e.target.closest("button,input");if(!t)
     if(row.length>=MAXN)return say(`한 줄에 소스통은 ${MAXN}개까지예요`);
     row.push("");sel={zi,r,i:row.length-1};storeEdit(st.id);return openPicker(st,zi,r,row.length-1,true)}
   if(d.mv)return move(st,d.mv);
+  if(d.vi!==undefined){vstate.open=vstate.open===+d.vi?-1:+d.vi;$("vers").innerHTML="<h3>버전 기록</h3>"+versHTML(st);return}
+  if(d.vrestore!==undefined)return restoreVer(st,+d.vrestore);
   if(d.op)editOp(st,d.op,+d.z,t);
 });
 app.addEventListener("change",e=>{const t=e.target,st=data.stores.find(x=>x.id===app.dataset.stid);if(!st)return;
@@ -534,6 +619,7 @@ app.addEventListener("keydown",e=>{
   if(e.target.id==="ren"){if(e.key==="Enter"){e.preventDefault();renameSauce(e.target.dataset.old,e.target.value)}else if(e.key==="Escape"){editing=null;sauces()}}});
 window.addEventListener("hashchange",route);
 route();
+syncStores(true,true);
 
 /* 오프라인 캐시와 업데이트.
    - 앱을 열 때와 홈 화면에서 다시 돌아올 때마다 새 버전이 있는지 확인한다(아이폰은 다시 돌아오면 '열기'가 아니라 '이어서 보기'라서 따로 확인해야 함)
