@@ -5,13 +5,13 @@ const TASTES=["전체","고소","매콤","새콤","담백","내 소스"];
 const FILTERS=["전체","즐겨찾기",...TASTES.slice(1)]; // 레시피 목록 분류 칩
 /* 앱 정보. 배포할 때 VERSION을 올리고 sw.js의 VERSION도 같이 올린다.
    SCHEMA는 저장 데이터 모양이 바뀔 때만 올리고 migrate()에 변환을 추가한다. */
-const APP={id:"sauce-note",name:"소스노트",version:"1.5.2",schema:6};
+const APP={id:"sauce-note",name:"소스노트",version:"1.5.3",schema:7};
 /* 남 레시피(온라인 공유)용 Supabase 프로젝트. 비어 있으면 남 레시피 탭은 '준비 중'으로 보인다.
    key는 publishable(anon) 키라 공개 저장소에 있어도 된다. 누가 무엇을 할 수 있는지는 supabase.sql의 RLS 규칙이 정한다 */
 const CLOUD={url:"https://mrjvwmnjuiixqnhwowdm.supabase.co",key:"sb_publishable_X0Q0-BU_bWass-Bruvz5Jg_3swzCWE3"};
 const KEY="sauce-note-v1",MAXR=8,MAXN=12; // KEY는 바꾸면 기존 사용자 데이터가 사라지므로 고정
 let sel=null; // 가게 편집에서 고른 소스통 {zi,r,i}
-let data={custom:[],stores:[],cur:null,extra:[],rename:{},fav:[],alias:{},nick:""};
+let data={custom:[],stores:[],cur:null,extra:[],rename:{},fav:[],alias:{},nick:"",shareDef:{}};
 let editing=null; // 소스 설정에서 이름을 고치는 중인 소스
 let filter="전체",q="",sq="",checks={}; // sq: 소스 상세의 가게 검색어
 let ofilter="전체",oq="",redraw=null; // 남 레시피 분류·검색어, 소스 상세 다시 그리기
@@ -51,13 +51,15 @@ function cleanSauce(s){if(!isObj(s)||!Array.isArray(s.items))return null;
    schema 2(v1.2): extra(내가 추가한 소스), rename(바꾼 소스 이름) 없음 → clean이 빈 값으로 채움
    schema 3(v1.3): fav(즐겨찾기한 레시피 id) 없음 → clean이 빈 배열로 채움
    schema 4(v1.3.9): alias(소스의 다른 이름) 없음 → clean이 빈 값으로 채움
-   schema 5(v1.4): nick(공유할 때 보일 이름) 없음, 내 소스에 shared(올린 id)·from(가져온 id)·author 없음 → 빈 값 */
+   schema 5(v1.4): nick(공유할 때 보일 이름) 없음, 내 소스에 shared(올린 id)·from(가져온 id)·author 없음 → 빈 값
+   schema 6(v1.5): shareDef(남 레시피에 올린 기본 레시피 {레시피 id: 올린 id}) 없음 → 빈 값 */
 function migrate(d){if(!isObj(d))return{};const v=+d.schema||1;if(v>APP.schema)throw new Error("newer");return d}
 function clean(d){d=migrate(d);return{schema:APP.schema,custom:Array.isArray(d.custom)?d.custom.map(cleanSauce).filter(Boolean):[],stores:Array.isArray(d.stores)?d.stores.map(cleanStore).filter(Boolean):[],cur:d.cur??null,
   extra:Array.isArray(d.extra)?[...new Map(d.extra.filter(v=>typeof v==="string"&&norm(v)).map(v=>[norm(v),v.slice(0,30)])).values()]:[],
   rename:isObj(d.rename)?Object.fromEntries(Object.entries(d.rename).filter(([k,v])=>typeof v==="string"&&norm(v)).map(([k,v])=>[norm(k),v.slice(0,30)])):{},
   fav:Array.isArray(d.fav)?[...new Set(d.fav.filter(v=>typeof v==="string"&&v).map(v=>v.slice(0,60)))]:[],
-  alias:cleanAlias(d.alias),nick:typeof d.nick==="string"?d.nick.trim().slice(0,20):""}}
+  alias:cleanAlias(d.alias),nick:typeof d.nick==="string"?d.nick.trim().slice(0,20):"",
+  shareDef:isObj(d.shareDef)?Object.fromEntries(Object.entries(d.shareDef).filter(([k,v])=>typeof v==="string"&&v).map(([k,v])=>[String(k),v.slice(0,60)])):{}}}
 /* alias: {소스 키(공백 뺀 이름): ["다른 이름", ...]}. 다른 이름 하나는 한 소스에만 붙는다 */
 function cleanAlias(a){const out={},seen=new Set();if(!isObj(a))return out;
   for(const[k0,v]of Object.entries(a)){const k=norm(k0);if(!k||!Array.isArray(v))continue;
@@ -72,7 +74,10 @@ function say(t){toast.textContent=t;toast.classList.add("on");clearTimeout(say.t
 function save(){if(readOnly)return say("더 새 버전에서 만든 데이터라 저장하지 않았어요. 앱을 업데이트해 주세요");try{localStorage.setItem(KEY,JSON.stringify(data))}catch(e){say("저장 공간에 쓸 수 없어요")}}
 const store=()=>data.stores.find(s=>s.id===data.cur)||data.stores[0]||null;
 const hot=n=>n?"맵기 "+"●".repeat(n)+"○".repeat(3-n):"";
-const tags=s=>(s.taste||[]).map(t=>`<span class="tag">${esc(t)}</span>`).join("")+(s.custom?(s.from?`<span class="tag">${esc(s.author||"남")} 님 레시피</span>`:'<span class="tag">내 소스</span>')+(s.shared?'<span class="tag">공유 중</span>':""):"");
+/* 남 레시피에 올린 id. 내 소스는 소스 안(shared)에, 기본 레시피는 data.shareDef에 둔다 */
+const sharedId=s=>s.custom?s.shared:data.shareDef[s.id];
+const setShared=(s,id)=>{if(s.custom){if(id)s.shared=id;else delete s.shared}else if(id)data.shareDef[s.id]=id;else delete data.shareDef[s.id]};
+const tags=s=>(s.taste||[]).map(t=>`<span class="tag">${esc(t)}</span>`).join("")+(s.custom?(s.from?`<span class="tag">${esc(s.author||"남")} 님 레시피</span>`:'<span class="tag">내 소스</span>')+(s.shared?'<span class="tag">공유 중</span>':""):!s.remote&&data.shareDef[s.id]?'<span class="tag">공유 중</span>':"");
 
 /* 소스바 자리: 줄은 위에서부터, 소스통은 왼쪽부터. 빈 문자열은 간격용 빈 자리 */
 const spot=(z,r,i)=>`${z.name} · ${r+1}줄 ${i+1}번째`;
@@ -128,9 +133,9 @@ function mapOf(st,s,ck){
 
 function detail(id){
   const s=all().find(x=>x.id===id);if(!s){location.hash="";return}
-  let foot="";
+  const share=!cloudOn()||s.from?"":sharedId(s)?`<button class="btn" data-unshare="${esc(s.id)}">남 레시피에서 내리기</button>`:`<button class="btn pri" data-share="${esc(s.id)}">남 레시피에 공유하기</button>`;
+  let foot=!s.custom&&share?`<div class="nav" style="margin-top:18px">${share}</div>`+(sharedId(s)?'<p class="small" style="margin:8px 0 0">남 레시피에 공유 중이에요.</p>':""):"";
   if(s.custom){
-    const share=!cloudOn()||s.from?"":s.shared?`<button class="btn" data-unshare="${esc(s.id)}">남 레시피에서 내리기</button>`:`<button class="btn pri" data-share="${esc(s.id)}">남 레시피에 공유하기</button>`;
     foot=`<div class="nav" style="margin-top:18px">${share}<button class="btn warn" data-del="${esc(s.id)}">이 소스 삭제</button></div>`
       +(s.shared?'<p class="small" style="margin:8px 0 0">남 레시피에 공유 중이에요. 삭제하면 남 레시피에서도 내려가요.</p>':"")
       +(s.from?`<p class="small" style="margin:8px 0 0">${esc(s.author||"다른 사람")} 님이 남 레시피에 올린 레시피를 가져왔어요.</p>`:"");
@@ -422,8 +427,8 @@ async function loadOthers(force){
     if(force)say(`${list.length}개를 불러왔어요`)}
   catch(e){say(cloudErr(e))}
   finally{loading=false;if(location.hash==="#others"){const y=scroller.scrollTop;others();scroller.scrollTop=y}}}
-const isMineRemote=r=>(sess?.uid&&r.owner===sess.uid)||data.custom.some(c=>c.shared===r.id);
-const inMine=r=>data.custom.find(c=>c.from===r.id||c.shared===r.id);
+const isMineRemote=r=>(sess?.uid&&r.owner===sess.uid)||data.custom.some(c=>c.shared===r.id)||Object.values(data.shareDef).includes(r.id);
+const inMine=r=>data.custom.find(c=>c.from===r.id||c.shared===r.id)||(()=>{const k=Object.keys(data.shareDef).find(k=>data.shareDef[k]===r.id);return k&&DEF.some(d=>d.id===k)?{id:k}:null})();
 const when=t=>{const d=new Date(t);return isNaN(d)?"":`${d.getMonth()+1}월 ${d.getDate()}일`};
 const OFILTERS=["전체","고소","매콤","새콤","담백","내가 올린"];
 function others(){
@@ -453,21 +458,21 @@ function takeRecipe(r){
   const s={id:"my-"+uid(),custom:true,name:r.name,desc:r.desc,taste:[...r.taste],hot:r.hot,items:r.items.map(i=>[...i]),tip:r.tip,from:r.id,author:r.author};
   data.custom.push(s);save();say("내 레시피에 추가했어요");otherDetail(r.id)}
 async function share(s){
-  if(s.shared)return;say("공유하는 중…");
+  if(sharedId(s))return;say("공유하는 중…");
   try{const rows=await api("/rest/v1/recipes",{method:"POST",auth:true,headers:{Prefer:"return=representation"},
       body:{author:data.nick,name:s.name.slice(0,30),description:(s.desc||"").slice(0,60),taste:(s.taste||[]).filter(t=>TASTES.includes(t)).slice(0,4),hot:Math.max(0,Math.min(3,+s.hot||0)),items:s.items.slice(0,30).map(([n,a])=>[n.slice(0,30),String(a||"").slice(0,20)]),tip:(s.tip||"").slice(0,120)}});
     const r=fromRow(Array.isArray(rows)?rows[0]:rows);if(!r)throw new Error("응답이 이상해요");
-    s.shared=r.id;save();
+    setShared(s,r.id);save();
     const c=othersCache();c.list=[r,...c.list.filter(x=>x.id!==r.id)];try{localStorage.setItem(OKEY,JSON.stringify(c))}catch(e){}
     say("남 레시피에 공유했어요");if(location.hash==="#s-"+encodeURIComponent(s.id))detail(s.id)}
   catch(e){say(cloudErr(e))}}
 async function unshare(s){
-  if(!s.shared)return true;say("내리는 중…");
-  try{const gone=await api(`/rest/v1/recipes?id=eq.${encodeURIComponent(s.shared)}`,{method:"DELETE",auth:true,headers:{Prefer:"return=representation"}});
-    if(!Array.isArray(gone)||!gone.length){const still=await api(`/rest/v1/recipes?select=id&id=eq.${encodeURIComponent(s.shared)}`);
+  const sid=sharedId(s);if(!sid)return true;say("내리는 중…");
+  try{const gone=await api(`/rest/v1/recipes?id=eq.${encodeURIComponent(sid)}`,{method:"DELETE",auth:true,headers:{Prefer:"return=representation"}});
+    if(!Array.isArray(gone)||!gone.length){const still=await api(`/rest/v1/recipes?select=id&id=eq.${encodeURIComponent(sid)}`);
       if(Array.isArray(still)&&still.length){say("이 기기에서 올린 레시피가 아니라 내릴 수 없어요");return false}}
-    const c=othersCache();c.list=c.list.filter(x=>x.id!==s.shared);try{localStorage.setItem(OKEY,JSON.stringify(c))}catch(e){}
-    delete s.shared;save();say("남 레시피에서 내렸어요");return true}
+    const c=othersCache();c.list=c.list.filter(x=>x.id!==sid);try{localStorage.setItem(OKEY,JSON.stringify(c))}catch(e){}
+    setShared(s,null);save();say("남 레시피에서 내렸어요");return true}
   catch(e){say(cloudErr(e));return false}}
 
 function route(){let h=location.hash.slice(1);try{h=decodeURIComponent(h)}catch(e){}
@@ -492,8 +497,8 @@ app.addEventListener("click",e=>{const t=e.target.closest("button,input");if(!t)
     const drop=()=>{data.custom=data.custom.filter(x=>x.id!==d.del);data.fav=data.fav.filter(x=>x!==d.del);save();location.hash=""};
     if(mine?.shared){t.disabled=true;return unshare(mine).then(ok=>{if(ok)drop();else{t.disabled=false}})}
     return drop()}
-  if(d.share){const mine=data.custom.find(x=>x.id===d.share);if(mine)askName({title:"남 레시피에 공유하기",placeholder:"예: 훠궈러버",value:data.nick,label:"다른 사람에게 보일 내 이름(닉네임)",ok:"공유하기",max:20,onOk:n=>{data.nick=n.slice(0,20);save();share(mine)}});return}
-  if(d.unshare){const mine=data.custom.find(x=>x.id===d.unshare);if(mine){t.disabled=true;unshare(mine).then(ok=>{if(ok)detail(mine.id);else t.disabled=false})}return}
+  if(d.share){const mine=all().find(x=>x.id===d.share);if(mine)askName({title:"남 레시피에 공유하기",placeholder:"예: 훠궈러버",value:data.nick,label:"다른 사람에게 보일 내 이름(닉네임)",ok:"공유하기",max:20,onOk:n=>{data.nick=n.slice(0,20);save();share(mine)}});return}
+  if(d.unshare){const mine=all().find(x=>x.id===d.unshare);if(mine){t.disabled=true;unshare(mine).then(ok=>{if(ok)detail(mine.id);else t.disabled=false})}return}
   if(d.of2!==undefined){ofilter=d.of2;others();return}
   if(d.take){const r=othersCache().list.find(x=>x.id===d.take);if(r)takeRecipe(r);return}
   if(d.upd!==undefined)return checkUpdate();
