@@ -145,7 +145,7 @@ body.acting .panel{bottom:calc(130px + max(4px,env(safe-area-inset-bottom) - 18p
 .sec h3+.vrow{border-top:0}.vrow .go{margin-inline-start:auto;color:var(--mut)}.vrow.on{font-weight:700}
 .vprev{padding:4px 0 12px}
 .vrow .vt{display:flex;flex-direction:column;min-width:0;flex:1}.vrow .tag{flex:none;white-space:nowrap}.vrow .go{flex:none;margin-inline-start:4px}
-.fc.tk .card{padding-left:16px;padding-right:96px}
+.fc.tk .card{padding-left:16px;padding-right:124px}
 .take{position:absolute;right:12px;top:12px;z-index:1;min-height:36px;padding:0 12px;border-radius:999px;border:0;background:var(--red);color:#fff;font:700 14px/36px inherit;font-family:inherit;text-decoration:none;cursor:pointer;white-space:nowrap}
 .take.done{background:var(--soft);color:var(--red2)}
 .take:focus-visible{outline:3px solid var(--yel);outline-offset:2px}
