@@ -2,10 +2,10 @@
 "use strict";
 {
 const TASTES=["전체","고소","매콤","새콤","담백","내 소스"];
-const FILTERS=["전체","즐겨찾기",...TASTES.slice(1)]; // 레시피 목록 분류 칩
+const FILTERS=["전체","즐겨찾기",...TASTES.slice(1,5)]; // 내 레시피 분류 칩
 /* 앱 정보. 배포할 때 VERSION을 올리고 sw.js의 VERSION도 같이 올린다.
    SCHEMA는 저장 데이터 모양이 바뀔 때만 올리고 migrate()에 변환을 추가한다. */
-const APP={id:"sauce-note",name:"소스노트",version:"1.5.3",schema:7};
+const APP={id:"sauce-note",name:"소스노트",version:"1.6.0",schema:7};
 /* 남 레시피(온라인 공유)용 Supabase 프로젝트. 비어 있으면 남 레시피 탭은 '준비 중'으로 보인다.
    key는 publishable(anon) 키라 공개 저장소에 있어도 된다. 누가 무엇을 할 수 있는지는 supabase.sql의 RLS 규칙이 정한다 */
 const CLOUD={url:"https://mrjvwmnjuiixqnhwowdm.supabase.co",key:"sb_publishable_X0Q0-BU_bWass-Bruvz5Jg_3swzCWE3"};
@@ -26,6 +26,9 @@ const enc=s=>esc(encodeURIComponent(s));
 const norm=s=>String(s??"").replace(/\s+/g,"");
 /* 기본 레시피 재료 이름은 recipes.js 그대로 두고, 사용자가 바꾼 이름(data.rename)을 덧씌워 쓴다 */
 const nm=n=>data.rename[norm(n)]??n;
+/* 기본 레시피(recipes.js)는 남 레시피에 '소스노트 기본 레시피'로 보이고, 내 레시피는 data.custom만 보인다.
+   all()은 재료 목록(소스 설정·소스통 고르기)용으로 기본 레시피까지 합친 것 */
+const defs=()=>DEF.map(s=>({...s,id:"def:"+s.id,remote:true,def:true,author:"소스노트",items:s.items.map(([n,a])=>[nm(n),a])}));
 const all=()=>DEF.map(s=>({...s,items:s.items.map(([n,a])=>[nm(n),a])})).concat(data.custom);
 /* 같은 소스의 다른 이름(가게마다 부르는 이름)을 하나로 맞추는 키. 소스바 칸과 레시피 재료는 이 키로 맞춘다 */
 const aliasMap=()=>{const m=new Map();for(const[k,l]of Object.entries(data.alias))l.forEach(x=>m.set(norm(x),k));return m};
@@ -77,7 +80,7 @@ const hot=n=>n?"맵기 "+"●".repeat(n)+"○".repeat(3-n):"";
 /* 남 레시피에 올린 id. 내 소스는 소스 안(shared)에, 기본 레시피는 data.shareDef에 둔다 */
 const sharedId=s=>s.custom?s.shared:data.shareDef[s.id];
 const setShared=(s,id)=>{if(s.custom){if(id)s.shared=id;else delete s.shared}else if(id)data.shareDef[s.id]=id;else delete data.shareDef[s.id]};
-const tags=s=>(s.taste||[]).map(t=>`<span class="tag">${esc(t)}</span>`).join("")+(s.custom?(s.from?`<span class="tag">${esc(s.author||"남")} 님 레시피</span>`:'<span class="tag">내 소스</span>')+(s.shared?'<span class="tag">공유 중</span>':""):!s.remote&&data.shareDef[s.id]?'<span class="tag">공유 중</span>':"");
+const tags=s=>(s.taste||[]).map(t=>`<span class="tag">${esc(t)}</span>`).join("")+(s.custom?(s.from?.startsWith("def:")?'<span class="tag">기본 레시피</span>':s.from?`<span class="tag">${esc(s.author||"남")} 님 레시피</span>`:'<span class="tag">직접 만듦</span>')+(s.shared?'<span class="tag">공유 중</span>':""):"");
 
 /* 소스바 자리: 줄은 위에서부터, 소스통은 왼쪽부터. 빈 문자열은 간격용 빈 자리 */
 const spot=(z,r,i)=>`${z.name} · ${r+1}줄 ${i+1}번째`;
@@ -113,12 +116,13 @@ function hintHTML(){
 function home(){
   head({title:"내 레시피",sub:"훠궈집 소스바에서 꺼내 보는 내 소스 레시피"});
   const fav=new Set(data.fav);
-  const list=all().filter(s=>(filter==="전체"||(filter==="즐겨찾기"?fav.has(s.id):filter==="내 소스"?s.custom:s.taste.includes(filter)))&&(!q||(s.name+s.items.map(i=>[i[0],...aliasesOf(ak(i[0]))].join(" ")).join(" ")).includes(q))).sort((x,y)=>fav.has(y.id)-fav.has(x.id)||x.name.localeCompare(y.name,"ko"));
+  if(!data.custom.length){app.innerHTML=`${hintHTML()}<p class="empty">내 레시피가 비어 있어요.<br><b>남 레시피</b>에서 마음에 드는 레시피를 골라 <b>+ 내 레시피에 추가</b>하거나,<br>아래 <b>+ 내 소스 추가</b>로 직접 만들어 보세요.<br><a class="btn pri" href="#others" style="margin-top:12px">남 레시피 보러 가기</a></p>`;return}
+  const list=data.custom.filter(s=>(filter==="전체"||(filter==="즐겨찾기"?fav.has(s.id):s.taste.includes(filter)))&&(!q||(s.name+s.items.map(i=>[i[0],...aliasesOf(ak(i[0]))].join(" ")).join(" ")).includes(q))).sort((x,y)=>fav.has(y.id)-fav.has(x.id)||x.name.localeCompare(y.name,"ko"));
   app.innerHTML=`${hintHTML()}<input id="q" type="search" placeholder="소스 이름이나 재료로 찾기 (예: 고수)" value="${esc(q)}" aria-label="검색">
   <div class="chips">${FILTERS.map(t=>`<button class="chip" data-f="${t}" aria-pressed="${t===filter}">${t}</button>`).join("")}</div>
   <div class="list">${list.map(s=>`<div class="fc"><button class="star" data-fav="${esc(s.id)}" aria-pressed="${fav.has(s.id)}" aria-label="${esc(s.name)} 즐겨찾기">${fav.has(s.id)?"★":"☆"}</button><a class="card" href="#s-${enc(s.id)}"><div class="row"><b>${esc(s.name)}</b><span class="hot">${hot(s.hot)}</span></div>
    <div class="d">${esc(s.desc||s.items.map(i=>i[0]).join(", "))}</div><div class="row" style="margin-top:6px">${tags(s)}</div></a></div>`).join("")||(filter==="즐겨찾기"&&!q?'<p class="empty">아직 즐겨찾기한 소스가 없어요.<br>소스 이름 왼쪽 ☆을 눌러 보세요.</p>':'<p class="empty">찾는 소스가 없어요.</p>')}</div>
-  <p class="small" style="margin-top:18px">기본 레시피는 널리 알려진 조합이에요. 양은 매장 소스 스푼 기준이니 맛보며 조절하세요. 입력한 내용은 이 폰에 저장돼요.</p>`;
+  <p class="small" style="margin-top:18px">양은 매장 소스 스푼 기준이니 맛보며 조절하세요. 내 레시피는 이 폰에 저장돼서 인터넷 없이도 볼 수 있어요.</p>`;
   const qi=$("q");qi.oninput=()=>{q=qi.value.trim();const p=qi.selectionStart;home();const n=$("q");n.focus();n.setSelectionRange(p,p)};
 }
 
@@ -132,14 +136,11 @@ function mapOf(st,s,ck){
 }
 
 function detail(id){
-  const s=all().find(x=>x.id===id);if(!s){location.hash="";return}
-  const share=!cloudOn()||s.from?"":sharedId(s)?`<button class="btn" data-unshare="${esc(s.id)}">남 레시피에서 내리기</button>`:`<button class="btn pri" data-share="${esc(s.id)}">남 레시피에 공유하기</button>`;
-  let foot=!s.custom&&share?`<div class="nav" style="margin-top:18px">${share}</div>`+(sharedId(s)?'<p class="small" style="margin:8px 0 0">남 레시피에 공유 중이에요.</p>':""):"";
-  if(s.custom){
-    foot=`<div class="nav" style="margin-top:18px">${share}<button class="btn warn" data-del="${esc(s.id)}">이 소스 삭제</button></div>`
+  const s=data.custom.find(x=>x.id===id);if(!s){location.hash="";return}
+  const share=!cloudOn()||s.from?"":s.shared?`<button class="btn" data-unshare="${esc(s.id)}">남 레시피에서 내리기</button>`:`<button class="btn pri" data-share="${esc(s.id)}">남 레시피에 공유하기</button>`;
+  const foot=`<div class="nav" style="margin-top:18px">${share}<button class="btn warn" data-del="${esc(s.id)}">내 레시피에서 삭제</button></div>`
       +(s.shared?'<p class="small" style="margin:8px 0 0">남 레시피에 공유 중이에요. 삭제하면 남 레시피에서도 내려가요.</p>':"")
-      +(s.from?`<p class="small" style="margin:8px 0 0">${esc(s.author||"다른 사람")} 님이 남 레시피에 올린 레시피를 가져왔어요.</p>`:"");
-  }
+      +(s.from?.startsWith("def:")?'<p class="small" style="margin:8px 0 0">남 레시피의 소스노트 기본 레시피를 가져왔어요.</p>':s.from?`<p class="small" style="margin:8px 0 0">${esc(s.author||"다른 사람")} 님이 남 레시피에 올린 레시피를 가져왔어요.</p>`:"");
   detailView(s,id,["내 레시피","#"],foot);
 }
 /* 소스 상세 화면(내 레시피·남 레시피 같이 씀). key: 체크 상태를 기억할 이름, foot: 아래 버튼 */
@@ -428,34 +429,35 @@ async function loadOthers(force){
   catch(e){say(cloudErr(e))}
   finally{loading=false;if(location.hash==="#others"){const y=scroller.scrollTop;others();scroller.scrollTop=y}}}
 const isMineRemote=r=>(sess?.uid&&r.owner===sess.uid)||data.custom.some(c=>c.shared===r.id)||Object.values(data.shareDef).includes(r.id);
-const inMine=r=>data.custom.find(c=>c.from===r.id||c.shared===r.id)||(()=>{const k=Object.keys(data.shareDef).find(k=>data.shareDef[k]===r.id);return k&&DEF.some(d=>d.id===k)?{id:k}:null})();
+const inMine=r=>data.custom.find(c=>c.from===r.id||c.shared===r.id);
+/* 남 레시피 목록 = 올라온 것(최신순) + 소스노트 기본 레시피(가나다순). 기본 레시피는 앱 안에 있어 인터넷 없이도 보인다 */
+const olist=()=>[...(cloudOn()?othersCache().list:[]),...defs().sort((a,b)=>a.name.localeCompare(b.name,"ko"))];
 const when=t=>{const d=new Date(t);return isNaN(d)?"":`${d.getMonth()+1}월 ${d.getDate()}일`};
-const OFILTERS=["전체","고소","매콤","새콤","담백","내가 올린"];
+const OFILTERS=["전체","기본 레시피","고소","매콤","새콤","담백","내가 올린"];
 function others(){
   head({title:"남 레시피",sub:"다른 사람들이 공유한 소스 레시피"});
-  if(!cloudOn()){app.innerHTML=`${hintHTML()}<p class="empty">온라인 연결을 아직 설정하지 않았어요.<br>설정이 끝나면 다른 사람들이 공유한 레시피가 여기에 보여요.</p>`;return}
   const c=othersCache(),k=oq;
-  const list=c.list.filter(r=>(ofilter==="전체"||(ofilter==="내가 올린"?isMineRemote(r):r.taste.includes(ofilter)))&&(!k||(r.name+r.author+r.items.map(i=>[i[0],...aliasesOf(ak(i[0]))].join(" ")).join(" ")).includes(k)));
+  const list=olist().filter(r=>(ofilter==="전체"||(ofilter==="내가 올린"?!r.def&&isMineRemote(r):ofilter==="기본 레시피"?r.def:r.taste.includes(ofilter)))&&(!k||(r.name+r.author+r.items.map(i=>[i[0],...aliasesOf(ak(i[0]))].join(" ")).join(" ")).includes(k)));
   app.innerHTML=`${hintHTML()}<input id="oq" type="search" placeholder="소스 이름·재료·올린 사람으로 찾기" value="${esc(oq)}" aria-label="남 레시피 검색">
   <div class="chips">${OFILTERS.map(t=>`<button class="chip" data-of2="${t}" aria-pressed="${t===ofilter}">${t}</button>`).join("")}</div>
   <div class="list">${list.map(r=>`<a class="card" href="#o-${enc(r.id)}"><div class="row"><b>${esc(r.name)}</b><span class="hot">${hot(r.hot)}</span></div>
    <div class="d">${esc(r.desc||r.items.map(i=>i[0]).join(", "))}</div>
-   <div class="row" style="margin-top:6px">${tags(r)}${isMineRemote(r)?'<span class="tag">내가 올림</span>':inMine(r)?'<span class="tag">내 레시피에 있음</span>':""}<span class="by">${esc(r.author||"이름 없음")}${r.at?" · "+when(r.at):""}</span></div></a>`).join("")
-    ||`<p class="empty">${c.at?(k||ofilter!=="전체"?"찾는 레시피가 없어요.":"아직 공유된 레시피가 없어요.<br>내 레시피에서 내 소스를 열고 <b>남 레시피에 공유하기</b>를 눌러 보세요."):loading?"불러오는 중…":"아직 불러오지 못했어요.<br>아래 <b>새로 불러오기</b>를 눌러 보세요."}</p>`}</div>
-  ${c.at?`<p class="small" style="text-align:center;margin-top:18px">${c.list.length}개 · ${new Date(c.at).toLocaleString("ko-KR",{month:"numeric",day:"numeric",hour:"numeric",minute:"2-digit"})}에 불러옴</p>`:""}`;
+   <div class="row" style="margin-top:6px">${tags(r)}${isMineRemote(r)?'<span class="tag">내가 올림</span>':inMine(r)?'<span class="tag">내 레시피에 있음</span>':""}<span class="by">${r.def?"소스노트 기본 레시피":esc(r.author||"이름 없음")+(r.at?" · "+when(r.at):"")}</span></div></a>`).join("")
+    ||`<p class="empty">${ofilter==="내가 올린"&&!k?"아직 올린 레시피가 없어요.<br>내 레시피에서 직접 만든 소스를 열고 <b>남 레시피에 공유하기</b>를 눌러 보세요.":"찾는 레시피가 없어요."}</p>`}</div>
+  <p class="small" style="text-align:center;margin-top:18px">기본 레시피는 널리 알려진 조합이에요. 양은 매장 소스 스푼 기준이니 맛보며 조절하세요.<br>${!cloudOn()?"온라인 연결 전이라 기본 레시피만 보여요.":c.at?`올라온 레시피 ${c.list.length}개 · ${new Date(c.at).toLocaleString("ko-KR",{month:"numeric",day:"numeric",hour:"numeric",minute:"2-digit"})}에 불러옴`:loading?"올라온 레시피를 불러오는 중…":"올라온 레시피를 아직 불러오지 못했어요. 아래 <b>새로 불러오기</b>를 눌러 보세요."}</p>`;
   const qi=$("oq");qi.oninput=()=>{oq=qi.value.trim();const p=qi.selectionStart;others();const n=$("oq");n.focus();n.setSelectionRange(p,p)};
   loadOthers(false);
 }
 function otherDetail(id){
-  const r=othersCache().list.find(x=>x.id===id);if(!r){location.hash="others";return}
-  const have=inMine(r),own=isMineRemote(r);
-  const foot=`<div class="nav" style="margin-top:18px">${have?`<a class="btn" href="#s-${enc(have.id)}">내 레시피에서 보기</a>`:`<button class="btn pri" data-take="${esc(r.id)}">+ 내 레시피에 추가</button>`}</div>
-    <p class="small" style="margin:8px 0 0">${esc(r.author||"이름 없음")} 님이 ${r.at?when(r.at)+"에 ":""}올린 레시피예요.${own?" 내가 올린 레시피라 내 레시피의 이 소스에서 내릴 수 있어요.":""}</p>`;
+  const r=olist().find(x=>x.id===id);if(!r){location.hash="others";return}
+  const have=inMine(r),own=!r.def&&isMineRemote(r);
+  const foot=`<div class="nav" style="margin-top:18px">${have?`<a class="btn" href="#s-${enc(have.id)}">내 레시피에서 보기</a>`:`<button class="btn pri" data-take="${esc(r.id)}">+ 내 레시피에 추가</button>`}${own?`<button class="btn" data-unr="${esc(r.id)}">남 레시피에서 내리기</button>`:""}</div>
+    <p class="small" style="margin:8px 0 0">${r.def?"소스노트에 처음부터 들어 있는 기본 레시피예요.":`${esc(r.author||"이름 없음")} 님이 ${r.at?when(r.at)+"에 ":""}올린 레시피예요.`}</p>`;
   detailView(r,"o-"+id,["남 레시피","#others"],foot);
 }
 function takeRecipe(r){
   if(inMine(r))return say("이미 내 레시피에 있어요");
-  const s={id:"my-"+uid(),custom:true,name:r.name,desc:r.desc,taste:[...r.taste],hot:r.hot,items:r.items.map(i=>[...i]),tip:r.tip,from:r.id,author:r.author};
+  const s={id:"my-"+uid(),custom:true,name:r.name,desc:r.desc,taste:[...r.taste],hot:r.hot,items:r.items.map(i=>[...i]),tip:r.tip,from:r.id,author:r.author,...(r.src?{src:r.src}:{})};
   data.custom.push(s);save();say("내 레시피에 추가했어요");otherDetail(r.id)}
 async function share(s){
   if(sharedId(s))return;say("공유하는 중…");
@@ -466,13 +468,16 @@ async function share(s){
     const c=othersCache();c.list=[r,...c.list.filter(x=>x.id!==r.id)];try{localStorage.setItem(OKEY,JSON.stringify(c))}catch(e){}
     say("남 레시피에 공유했어요");if(location.hash==="#s-"+encodeURIComponent(s.id))detail(s.id)}
   catch(e){say(cloudErr(e))}}
-async function unshare(s){
-  const sid=sharedId(s);if(!sid)return true;say("내리는 중…");
+async function unshare(s){return unshareId(sharedId(s))}
+/* 남 레시피에서 내리기(올린 기기에서만 된다). 성공하면 이 id를 가리키던 내 소스·기본 레시피 표시도 지운다 */
+async function unshareId(sid){
+  if(!sid)return true;say("내리는 중…");
   try{const gone=await api(`/rest/v1/recipes?id=eq.${encodeURIComponent(sid)}`,{method:"DELETE",auth:true,headers:{Prefer:"return=representation"}});
     if(!Array.isArray(gone)||!gone.length){const still=await api(`/rest/v1/recipes?select=id&id=eq.${encodeURIComponent(sid)}`);
       if(Array.isArray(still)&&still.length){say("이 기기에서 올린 레시피가 아니라 내릴 수 없어요");return false}}
     const c=othersCache();c.list=c.list.filter(x=>x.id!==sid);try{localStorage.setItem(OKEY,JSON.stringify(c))}catch(e){}
-    setShared(s,null);save();say("남 레시피에서 내렸어요");return true}
+    data.custom.forEach(c=>{if(c.shared===sid)delete c.shared});for(const k of Object.keys(data.shareDef))if(data.shareDef[k]===sid)delete data.shareDef[k];
+    save();say("남 레시피에서 내렸어요");return true}
   catch(e){say(cloudErr(e));return false}}
 
 function route(){let h=location.hash.slice(1);try{h=decodeURIComponent(h)}catch(e){}
@@ -497,10 +502,11 @@ app.addEventListener("click",e=>{const t=e.target.closest("button,input");if(!t)
     const drop=()=>{data.custom=data.custom.filter(x=>x.id!==d.del);data.fav=data.fav.filter(x=>x!==d.del);save();location.hash=""};
     if(mine?.shared){t.disabled=true;return unshare(mine).then(ok=>{if(ok)drop();else{t.disabled=false}})}
     return drop()}
-  if(d.share){const mine=all().find(x=>x.id===d.share);if(mine)askName({title:"남 레시피에 공유하기",placeholder:"예: 훠궈러버",value:data.nick,label:"다른 사람에게 보일 내 이름(닉네임)",ok:"공유하기",max:20,onOk:n=>{data.nick=n.slice(0,20);save();share(mine)}});return}
-  if(d.unshare){const mine=all().find(x=>x.id===d.unshare);if(mine){t.disabled=true;unshare(mine).then(ok=>{if(ok)detail(mine.id);else t.disabled=false})}return}
+  if(d.share){const mine=data.custom.find(x=>x.id===d.share);if(mine)askName({title:"남 레시피에 공유하기",placeholder:"예: 훠궈러버",value:data.nick,label:"다른 사람에게 보일 내 이름(닉네임)",ok:"공유하기",max:20,onOk:n=>{data.nick=n.slice(0,20);save();share(mine)}});return}
+  if(d.unr){t.disabled=true;unshareId(d.unr).then(ok=>{if(ok)location.hash="others";else t.disabled=false});return}
+  if(d.unshare){const mine=data.custom.find(x=>x.id===d.unshare);if(mine){t.disabled=true;unshare(mine).then(ok=>{if(ok)detail(mine.id);else t.disabled=false})}return}
   if(d.of2!==undefined){ofilter=d.of2;others();return}
-  if(d.take){const r=othersCache().list.find(x=>x.id===d.take);if(r)takeRecipe(r);return}
+  if(d.take){const r=olist().find(x=>x.id===d.take);if(r)takeRecipe(r);return}
   if(d.upd!==undefined)return checkUpdate();
   if(d.hintx!==undefined){try{localStorage.setItem(HINT_KEY,"1")}catch(e){}$("hint")?.remove();return}
   if(d.ren!==undefined){editing=norm(d.ren);sauces();const r=$("ren");r.focus();r.select();return}
