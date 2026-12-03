@@ -5,10 +5,10 @@ const TASTES=["전체","고소","매콤","새콤","담백","내 소스"];
 const FILTERS=["전체","즐겨찾기",...TASTES.slice(1)]; // 레시피 목록 분류 칩
 /* 앱 정보. 배포할 때 VERSION을 올리고 sw.js의 VERSION도 같이 올린다.
    SCHEMA는 저장 데이터 모양이 바뀔 때만 올리고 migrate()에 변환을 추가한다. */
-const APP={id:"sauce-note",name:"소스노트",version:"1.5.1",schema:6};
+const APP={id:"sauce-note",name:"소스노트",version:"1.5.2",schema:6};
 /* 남 레시피(온라인 공유)용 Supabase 프로젝트. 비어 있으면 남 레시피 탭은 '준비 중'으로 보인다.
    key는 publishable(anon) 키라 공개 저장소에 있어도 된다. 누가 무엇을 할 수 있는지는 supabase.sql의 RLS 규칙이 정한다 */
-const CLOUD={url:"",key:""};
+const CLOUD={url:"https://mrjvwmnjuiixqnhwowdm.supabase.co",key:"sb_publishable_X0Q0-BU_bWass-Bruvz5Jg_3swzCWE3"};
 const KEY="sauce-note-v1",MAXR=8,MAXN=12; // KEY는 바꾸면 기존 사용자 데이터가 사라지므로 고정
 let sel=null; // 가게 편집에서 고른 소스통 {zi,r,i}
 let data={custom:[],stores:[],cur:null,extra:[],rename:{},fav:[],alias:{},nick:""};
