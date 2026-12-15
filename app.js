@@ -5,7 +5,7 @@ const TASTES=["전체","고소","매콤","새콤","담백","내 소스"];
 const FILTERS=["전체","즐겨찾기",...TASTES.slice(1,5)]; // 내 레시피 분류 칩
 /* 앱 정보. 배포할 때 VERSION을 올리고 sw.js의 VERSION도 같이 올린다.
    SCHEMA는 저장 데이터 모양이 바뀔 때만 올리고 migrate()에 변환을 추가한다. */
-const APP={id:"sauce-note",name:"소스노트",version:"1.7.3",schema:8};
+const APP={id:"sauce-note",name:"소스노트",version:"1.7.4",schema:8};
 /* 남 레시피(온라인 공유)용 Supabase 프로젝트. 비어 있으면 남 레시피 탭은 '준비 중'으로 보인다.
    key는 publishable(anon) 키라 공개 저장소에 있어도 된다. 누가 무엇을 할 수 있는지는 supabase.sql의 RLS 규칙이 정한다 */
 const CLOUD={url:"https://mrjvwmnjuiixqnhwowdm.supabase.co",key:"sb_publishable_X0Q0-BU_bWass-Bruvz5Jg_3swzCWE3"};
@@ -141,9 +141,12 @@ function mapOf(st,s,ck){
 
 function detail(id){
   const s=data.custom.find(x=>x.id===id);if(!s){location.hash="";return}
-  const share=!cloudOn()||s.from?"":s.shared?`<button class="btn" data-unshare="${esc(s.id)}">남 레시피에서 내리기</button>`:`<button class="btn pri" data-share="${esc(s.id)}">남 레시피에 공유하기</button>`;
+  // 가져온 레시피의 원본이 서버에서 없어졌으면(올린 사람이 내렸거나 지움) 원래 이름으로 다시 올릴 수 있게 한다
+  const c=othersCache(),lost=cloudOn()&&s.from&&!s.from.startsWith("def:")&&!s.shared&&c.at>0&&c.list.length<500&&!c.list.some(r=>r.id===s.from);
+  const share=!cloudOn()||(s.from&&!lost&&!s.shared)?"":s.shared?`<button class="btn" data-unshare="${esc(s.id)}">남 레시피에서 내리기</button>`:lost?`<button class="btn pri" data-reshare="${esc(s.id)}">남 레시피에 다시 올리기</button>`:`<button class="btn pri" data-share="${esc(s.id)}">남 레시피에 공유하기</button>`;
   const foot=`<div class="nav" style="margin-top:18px">${share}<button class="btn warn" data-del="${esc(s.id)}">내 레시피에서 삭제</button></div>`
-      +(s.shared?'<p class="small" style="margin:8px 0 0">남 레시피에 공유 중이에요. 삭제하면 남 레시피에서도 내려가요.</p>':"")
+      +(s.shared?'<p class="small" style="margin:8px 0 0">남 레시피에 공유 중이에요. 내 레시피에서 삭제해도 남 레시피에는 그대로 남아요.</p>':"")
+      +(lost?`<p class="small" style="margin:8px 0 0">원래 올라온 레시피가 남 레시피에서 없어졌어요. <b>남 레시피에 다시 올리기</b>를 누르면 ${esc(s.author||"원래 올린 사람")} 님 이름으로 다시 올라가요.</p>`:"")
       +(s.from?.startsWith("def:")?'<p class="small" style="margin:8px 0 0">남 레시피의 소스노트 기본 레시피를 가져왔어요.</p>':s.from?`<p class="small" style="margin:8px 0 0">${esc(s.author||"다른 사람")} 님이 남 레시피에 올린 레시피를 가져왔어요.</p>`:"");
   detailView(s,id,["내 레시피","#"],foot);
 }
@@ -477,10 +480,10 @@ function takeRecipe(r){
   const s={id:"my-"+uid(),custom:true,name:r.name,desc:r.desc,taste:[...r.taste],hot:r.hot,items:r.items.map(i=>[...i]),tip:r.tip,from:r.id,author:r.author,...(r.src?{src:r.src}:{})};
   data.custom.push(s);save();say(`“${r.name}”를 내 레시피에 추가했어요`);
   const y=scroller.scrollTop;if(location.hash==="#others")others();else otherDetail(r.id);scroller.scrollTop=y}
-async function share(s){
+async function share(s,author=data.nick){
   if(sharedId(s))return;say("공유하는 중…");
   try{const rows=await api("/rest/v1/recipes",{method:"POST",auth:true,headers:{Prefer:"return=representation"},
-      body:{author:data.nick,name:s.name.slice(0,30),description:(s.desc||"").slice(0,60),taste:(s.taste||[]).filter(t=>TASTES.includes(t)).slice(0,4),hot:Math.max(0,Math.min(3,+s.hot||0)),items:s.items.slice(0,30).map(([n,a])=>[n.slice(0,30),String(a||"").slice(0,20)]),tip:(s.tip||"").slice(0,120)}});
+      body:{author:String(author||"").slice(0,20),name:s.name.slice(0,30),description:(s.desc||"").slice(0,60),taste:(s.taste||[]).filter(t=>TASTES.includes(t)).slice(0,4),hot:Math.max(0,Math.min(3,+s.hot||0)),items:s.items.slice(0,30).map(([n,a])=>[n.slice(0,30),String(a||"").slice(0,20)]),tip:(s.tip||"").slice(0,120)}});
     const r=fromRow(Array.isArray(rows)?rows[0]:rows);if(!r)throw new Error("응답이 이상해요");
     setShared(s,r.id);save();
     const c=othersCache();c.list=[r,...c.list.filter(x=>x.id!==r.id)];try{localStorage.setItem(OKEY,JSON.stringify(c))}catch(e){}
@@ -585,11 +588,11 @@ app.addEventListener("click",e=>{const t=e.target.closest("button,input");if(!t)
     app.querySelectorAll(`[data-i="${d.ck}"]`).forEach(x=>x.classList.toggle("done",t.checked));return}
   if(d.st){data.cur=d.st;save();const y=scroller.scrollTop;redraw?.();scroller.scrollTop=y;return}
   if(d.del){if(!d.sure){d.sure=1;t.textContent="한 번 더 누르면 삭제";return}
-    const mine=data.custom.find(x=>x.id===d.del);
-    const drop=()=>{data.custom=data.custom.filter(x=>x.id!==d.del);data.fav=data.fav.filter(x=>x!==d.del);save();location.hash=""};
-    if(mine?.shared){t.disabled=true;return unshare(mine).then(ok=>{if(ok)drop();else{t.disabled=false}})}
-    return drop()}
+    // 내 레시피에서만 지운다. 남 레시피에 올린 것은 그대로 둔다(내리기는 따로). 실수로 지워 모두에게서 사라지지 않게
+    data.custom=data.custom.filter(x=>x.id!==d.del);data.fav=data.fav.filter(x=>x!==d.del);save();location.hash="";return}
   if(d.share){const mine=data.custom.find(x=>x.id===d.share);if(mine)askName({title:"남 레시피에 공유하기",placeholder:"예: 훠궈러버",value:data.nick,label:"다른 사람에게 보일 내 이름(닉네임)",ok:"공유하기",max:20,onOk:n=>{data.nick=n.slice(0,20);save();share(mine)}});return}
+  if((d.unr||d.unshare)&&!d.sure){d.sure=1;t.textContent="한 번 더 누르면 모두에게서 내려가요";return}
+  if(d.reshare){const mine=data.custom.find(x=>x.id===d.reshare);if(mine){t.disabled=true;share(mine,mine.author).then(()=>{if(!mine.shared)t.disabled=false})}return}
   if(d.unr){t.disabled=true;unshareId(d.unr).then(ok=>{if(ok)location.hash="others";else t.disabled=false});return}
   if(d.unshare){const mine=data.custom.find(x=>x.id===d.unshare);if(mine){t.disabled=true;unshare(mine).then(ok=>{if(ok)detail(mine.id);else t.disabled=false})}return}
   if(d.of2!==undefined){ofilter=d.of2;others();return}
