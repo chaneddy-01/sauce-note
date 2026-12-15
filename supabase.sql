@@ -4,7 +4,7 @@
 
 create table if not exists public.recipes (
   id          uuid primary key default gen_random_uuid(),
-  owner       uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  owner       uuid not null default auth.uid(),
   author      text not null default '' check (char_length(author) <= 20),
   name        text not null check (char_length(name) between 1 and 30),
   description text not null default '' check (char_length(description) <= 60),
@@ -15,6 +15,9 @@ create table if not exists public.recipes (
   created_at  timestamptz not null default now()
 );
 create index if not exists recipes_created_at on public.recipes (created_at desc);
+-- owner가 auth.users를 가리키면 Authentication → Users에서 익명 사용자를 지울 때 그 사람이 올린 레시피까지 지워진다(on delete cascade).
+-- 그래서 연결을 끊는다(예전에 만든 표에도 적용). 내리기 권한은 owner 값으로 그대로 확인한다.
+alter table public.recipes drop constraint if exists recipes_owner_fkey;
 
 -- 누가 무엇을 할 수 있는지(RLS)
 --  보기: 누구나 / 올리기: 익명 로그인한 기기, 한 기기에 50개까지 / 내리기: 올린 기기만 / 고치기: 없음
@@ -40,7 +43,7 @@ grant insert, delete on public.recipes to authenticated;
 create table if not exists public.store_versions (
   id          uuid primary key default gen_random_uuid(),
   store_id    uuid not null,
-  owner       uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  owner       uuid not null default auth.uid(),
   author      text not null default '' check (char_length(author) <= 20),
   name        text not null check (char_length(name) between 1 and 40),
   zones       jsonb not null check (jsonb_typeof(zones) = 'array' and jsonb_array_length(zones) <= 20 and pg_column_size(zones) < 30000),

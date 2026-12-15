@@ -5,7 +5,7 @@ const TASTES=["전체","고소","매콤","새콤","담백","내 소스"];
 const FILTERS=["전체","즐겨찾기",...TASTES.slice(1,5)]; // 내 레시피 분류 칩
 /* 앱 정보. 배포할 때 VERSION을 올리고 sw.js의 VERSION도 같이 올린다.
    SCHEMA는 저장 데이터 모양이 바뀔 때만 올리고 migrate()에 변환을 추가한다. */
-const APP={id:"sauce-note",name:"소스노트",version:"1.7.2",schema:8};
+const APP={id:"sauce-note",name:"소스노트",version:"1.7.3",schema:8};
 /* 남 레시피(온라인 공유)용 Supabase 프로젝트. 비어 있으면 남 레시피 탭은 '준비 중'으로 보인다.
    key는 publishable(anon) 키라 공개 저장소에 있어도 된다. 누가 무엇을 할 수 있는지는 supabase.sql의 RLS 규칙이 정한다 */
 const CLOUD={url:"https://mrjvwmnjuiixqnhwowdm.supabase.co",key:"sb_publishable_X0Q0-BU_bWass-Bruvz5Jg_3swzCWE3"};
@@ -436,6 +436,11 @@ async function loadOthers(force){
   loading=true;if(force)say("불러오는 중…");
   try{const rows=await api("/rest/v1/recipes?select=id,owner,author,name,description,taste,hot,items,tip,created_at&order=created_at.desc&limit=500");
     const list=(Array.isArray(rows)?rows:[]).map(fromRow).filter(Boolean);
+    // 서버에서 없어진 레시피(올린 사람이 내렸거나 관리자가 지움)는 '공유 중' 표시를 풀어서 다시 공유할 수 있게 한다
+    if(Array.isArray(rows)&&rows.length<500){const ids=new Set(list.map(r=>r.id));let fixed=0;
+      data.custom.forEach(c=>{if(c.shared&&!ids.has(c.shared)){delete c.shared;fixed++}});
+      for(const k of Object.keys(data.shareDef))if(!ids.has(data.shareDef[k])){delete data.shareDef[k];fixed++}
+      if(fixed)save()}
     try{localStorage.setItem(OKEY,JSON.stringify({at:Date.now(),list}))}catch(e){}
     if(force)say(`${list.length}개를 불러왔어요`)}
   catch(e){say(cloudErr(e))}
